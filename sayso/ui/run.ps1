@@ -5,6 +5,6 @@ if ($Role -eq 'read') {
   Add-Type -Path (Join-Path $Folder 'reader.cs') -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Core, Microsoft.CSharp, System.Web.Extensions
   [Reader]::Run()
 } else {
-  Add-Type -Path (Get-ChildItem $Folder -Filter *.cs | Where-Object Name -ne 'reader.cs').FullName -ReferencedAssemblies PresentationCore, PresentationFramework, WindowsBase, System.Xaml, System.Web.Extensions, System.Core, Microsoft.CSharp, System.Windows.Forms, System.Drawing, System.Speech
+  Add-Type -Path (Get-ChildItem $Folder -Filter *.cs | Where-Object Name -ne 'reader.cs').FullName -ReferencedAssemblies PresentationCore, PresentationFramework, WindowsBase, System.Xaml, System.Web.Extensions, System.Core, Microsoft.CSharp, System.Windows.Forms, System.Drawing
   [Ui]::Run($Folder)
 }

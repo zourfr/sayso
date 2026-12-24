@@ -34,7 +34,7 @@ STAMP = (2026, 1, 1, 0, 0, 0)  # one date for every packed file, so the same sou
 
 
 def csc(out: Path, *more: str) -> None:
-    refs = ["WPF/PresentationCore.dll", "WPF/PresentationFramework.dll", "WPF/WindowsBase.dll", "WPF/System.Speech.dll",
+    refs = ["WPF/PresentationCore.dll", "WPF/PresentationFramework.dll", "WPF/WindowsBase.dll",
             "WPF/UIAutomationClient.dll", "WPF/UIAutomationTypes.dll", "System.Xaml.dll", "System.Web.Extensions.dll",
             "System.Core.dll", "Microsoft.CSharp.dll", "System.IO.Compression.dll",
             "System.IO.Compression.FileSystem.dll", "System.Windows.Forms.dll", "System.Drawing.dll"]

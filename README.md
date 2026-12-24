@@ -25,7 +25,7 @@ pay for, or a model that runs on your own PC.
 
 For Windows 10 or 11. No administrator rights are needed.
 
-1. Download `Sayso-1.0.0.msi` from [Releases](https://github.com/zourfr/sayso/releases).
+1. Download `Sayso-1.1.0.msi` from [Releases](https://github.com/zourfr/sayso/releases).
 2. Run it. It installs for your account only, adds Sayso to the Start menu and opens it.
 
 **Windows may warn you about an unknown publisher.** That is because the app is not signed: a certificate costs money. Some
@@ -33,7 +33,7 @@ virus scanners are also wary of new, unsigned files. To check that your download
 PowerShell, in the folder where the file is:
 
 ```powershell
-Get-FileHash .\Sayso-1.0.0.msi -Algorithm SHA256
+Get-FileHash .\Sayso-1.1.0.msi -Algorithm SHA256
 ```
 
 The long code must be the same as the SHA-256 shown on the release page (capital or small letters don't matter). If it is
@@ -62,6 +62,9 @@ server that works like OpenAI's. See [Connectors](docs/GUIDE.md#connectors).
 | PC controls | `volume 40` · `brightness 30` · `dark mode` · `next song` · `restart in 30 minutes` |
 | Quick answers | `18% of 2450` · `100 euros in dollars` · `weather in Hanoi` · `days until christmas` |
 | Clicking and typing | `click Send` · `type "on my way" and send it` · `show numbers` |
+| Messages | `message Sam on Discord: I'm on my way` · `dm Mira in Spanish "see you tomorrow"` |
+| A part of the screen | the box button in the bar, or `snip`: copy its text, explain it, translate it, ask about it |
+| Your day | `good morning` · `what did I do today?` |
 | Files | `tidy my downloads` · `find duplicate photos` · `open the newest pdf I downloaded` |
 | Documents | `make a budget sheet for a trip` · `write a letter to my landlord in Word` |
 | Plans and reminders | `remind me at 6pm to call mom` · `every weekday at 7:30 am open Claude` · `what did I miss?` |

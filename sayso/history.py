@@ -135,6 +135,17 @@ class History:
                 found.append({**e, "steps": list(e["steps"]), "ago": _ago(when, now)})
         return found
 
+    def often(self, most: int = 40) -> list[str]:
+        """What worked lately, the most frequent first."""
+        if not self.on():
+            return []
+        with self._lock:
+            tasks = [e["task"] for e in self._read()[-200:] if e["ok"]]
+        count: dict[str, int] = {}
+        for t in tasks:
+            count[t] = count.get(t, 0) + 1
+        return sorted(count, key=count.get, reverse=True)[:most]
+
     def habit(self, task: str, now: datetime) -> str:
         """"every weekday at 4 PM" when the user has asked for this around now on several of the last days, else ""."""
         if not self.on():

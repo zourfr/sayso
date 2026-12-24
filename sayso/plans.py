@@ -35,7 +35,7 @@ _VERBS = (r"(?:automatically\s+)?(?:open|close|quit|launch|start|stop|play|pause
 _CUT = re.compile(rf"\s*(?:[,;]\s*)?(?:\b(?:and\s+then|and\s+after\s+that|after\s+that|then|finally|and)\b\s*,?\s*|[,;]\s*)(?={_VERBS})", re.I)
 _BACK = re.compile(r"\b(?:them|it|those|that|these|the\s+results?)\b", re.I)  # this step needs what the one before it found
 # With a time at the end, only orders that cannot hold a time of their own: "text mom I'll be home at 7" is no plan.
-_PLAIN = re.compile(r"(?:open|close|quit|launch|start|play|pause|turn|switch|mute|unmute|lock|shut|restart|set\s+(?:the\s+)?(?:volume|brightness|sound)|sleep|hibernate|check|empty|minimi[sz]e|maximi[sz]e|remind\s+me|do)\b", re.I)
+_PLAIN = re.compile(r"(?:(?:set\s+(?:the\s+)?)?(?:light|dark)\s+mode|open|close|quit|launch|start|play|pause|turn|switch|mute|unmute|lock|shut|restart|set\s+(?:the\s+)?(?:volume|brightness|sound)|sleep|hibernate|check|empty|minimi[sz]e|maximi[sz]e|remind\s+me|do)\b", re.I)
 
 # Words that can only mean a plan: "the light mode one", "it", "7 PM".
 _MEANT = re.compile(r"\b(?:plans?|one)$|^(?:it|that|this)$|\d ?(?:am|pm)$|\d:\d\d$")

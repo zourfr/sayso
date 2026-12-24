@@ -7,6 +7,7 @@ import logging
 import queue
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -18,10 +19,11 @@ from datetime import date, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import blanks, direct, early, edits, extras, instant, known as about, names, opening, plans, pointed, safety, settings, undo, updates, vault, voice, watched, winio
+from . import extras  # first: it loads the do_ files
+from . import blanks, complete, day, direct, do_facts, do_files, early, edits, instant, known as about, message, names, opening, plans, pointed, safety, settings, snip, undo, updates, vault, voice, watched, winio
 from .board import Board
 from .commands import Command, describe, parse, verb_of
-from .agent import Agent, Interrupted, Plan, Stopped
+from .agent import EVERY, Agent, Interrupted, Plan, Stopped
 from .plans import Plans
 from .watch import Watch, away, study
 from .do_desk import CLIPS
@@ -40,9 +42,9 @@ TURBO_SECONDS = 3600  # then it is Auto again
 AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
 
 # Shown once after an update, with the version it belongs to.
-NEWS = "1.0.0", ("Sayso 1.0.0 is here\n\n"
-                 "“Click Send” and “type hello” happen at once now.\n\n"
-                 "New: “tidy my downloads”, “make a budget sheet”, “why is my PC slow?” and “remember that …”.\n\n"
+NEWS = "1.1.0", ("Sayso 1.1.0 is here\n\n"
+                 "Say “message Sam on Discord: on my way” and it finds the chat. It still asks before it sends.\n\n"
+                 "The new button in the bar lets you draw a box on the screen and ask about it. Tab finishes your sentence. Say “good morning” for your day.\n\n"
                  "For more ideas, ask “what can I say?”")
 
 NO_MIC = ("I can't use the microphone. Check that one is plugged in, and in Windows Settings > "
@@ -321,7 +323,11 @@ class App:
             self.start(m["task"], m["mode"], m.get("follow", False), m.get("fresh", False), m.get("values"))
         elif kind == "typing":
             how, text = self._foresee(m["text"])
-            self.ui.send("foresee", text=text, how=how, words=m["text"])
+            self.ui.send("foresee", text=text, how=how, words=m["text"], rest=self._rest_of(m["text"]))
+        elif kind == "snip":
+            threading.Thread(target=self._snipped, args=(m["box"],), daemon=True).start()
+        elif kind == "snip_drop":
+            self.snip = None
         elif kind == "opened":
             self.over = int(m["window"])
             threading.Thread(target=self._selection, args=(self.over,), daemon=True).start()
@@ -345,7 +351,7 @@ class App:
         elif kind == "mic":
             self.mic.set()
         elif kind == "answer" and self.answer:
-            self.answer.put("always" if m.get("always") else m["yes"])
+            self.answer.put("always" if m.get("always") else "rest" if m.get("rest") else m["yes"])
 
     # -- how much Sayso may do by itself
     def mode(self) -> str:
@@ -554,7 +560,7 @@ class App:
     def _foresee(self, words: str) -> tuple[str, str]:
         """How a request would be done without the AI, "pc" or "memory", or "answer" with the answer itself. Two empty ones when the AI has to read it."""
         words = words.strip()
-        if self.saved["teach"] or self.mode() not in ("auto", "turbo") or not words:
+        if self.snip or self.saved["teach"] or self.mode() not in ("auto", "turbo") or not words:
             return "", ""
         if undo.asked(words):
             return "pc", f"Take back {undo.about()}"
@@ -573,6 +579,186 @@ class App:
         except Exception:  # only a hint
             note("Error while looking ahead", trace=True)
         return "", ""
+
+    def _rest_of(self, words: str) -> str:
+        """What the bar offers to add with Tab."""
+        if self.snip:  # the words are about the picture
+            return ""
+        try:
+            own = [*(r["name"] for r in self.saved["routines"]), *self.saved["recent"], *self.history.often()]
+            return complete.rest(words, own, [a[0] for a in self.controls.known_apps()])
+        except Exception:  # only a hint
+            note("Error while finishing a sentence", trace=True)
+            return ""
+
+    # -- a part of the screen
+    snip = None  # the picture, until something was asked about it
+
+    def _snipped(self, box: list[int]) -> None:
+        """The user drew a box. The picture stays in memory, and goes to the AI only with a question."""
+        self.snip = None
+        left, top, right, bottom = map(int, box)
+        if right - left < 8 or bottom - top < 8:
+            self.ui.send("snipped", picture="")
+            return
+        never, front = self.saved["never"], self.over
+        winio.hide = lambda exe, title: bool(safety.barred(never, exe, title))
+        try:
+            exe = winio.window_exe(front) if front else ""
+            if never.strip() and exe in safety._BROWSERS:
+                url = next((e.get("value") or "" for e in self.controls.of(front) if e["role"] == "Edit" and safety.ADDRESS_BAR.search(e["name"])), "")
+                if safety.barred(never, exe, winio.window_title(front), url):
+                    self.result("That site is on your list of things I never touch, so I took no picture of it.")
+                    return
+            img = winio.screenshot((left, top, right, bottom))
+            self.snip = img
+            self.ui.send("snipped", picture=snip.thumbnail(img))
+        except Exception:
+            note("Error while taking a part of the screen", trace=True)
+            self.result("I couldn't take that picture. Try again.")
+
+    def _about(self, agent: Agent, img, task: str) -> str:
+        """One question about the picture, and one request for it."""
+        self.model = agent.model = self._team("tasks")
+        self.model.asking = self._asking
+        agent.img, agent.look = snip.sized(img), lambda *a, **k: None  # it looks at the picture, never at the screen
+        agent.log("status", "Reading it" if task in (snip.COPY, snip.TRANSLATE) else "Looking at it")
+        text = snip.answer(list(agent.think(lambda: snip.request(task, self.saved["language"], agent.standing), snip.SYSTEM)))
+        agent.guard_stop()
+        if not text:
+            return "I see no text in that box." if task in (snip.COPY, snip.TRANSLATE) else "I got no answer. Try again."
+        agent.ok = True
+        if task == snip.COPY:
+            do_files.clipboard_write(text)
+            return "Copied:\n" + text
+        return text
+
+    # -- the day
+    def _day(self, agent: Agent, task: str) -> str:
+        if when := day.recap(task):
+            agent.ok = True
+            if not self.saved["history"]:
+                return "Past tasks are turned off in Settings > Memory, so I can't tell."
+            return day.summary(self.history.search("", 500), when, datetime.now())
+        if not day.brief(task):
+            return ""
+        place, weather = day.home(self.saved["facts"]), ""
+        if place:
+            agent.log("status", "Looking at your day")
+            try:
+                weather = "\n".join(do_facts._weather_run(parse(f"weather {instant._quoted(place)}"), agent).splitlines()[:2])
+            except (ValueError, OSError):
+                weather = "I couldn't get the weather."
+        planned = self.plans._listed("today")
+        missed = self.plans.missed() if any(not r["seen"] for r in self.saved["ran"]) else ""
+        use = shutil.disk_usage(Path.home().anchor)
+        agent.ok = True
+        return day.briefing(datetime.now(), weather, "" if planned.startswith("Nothing is planned") else planned, missed, (use.free, use.total), place)
+
+    # -- a message to somebody
+    def _message(self, agent: Agent, steps: str, want: message.Message | None) -> str:
+        """Finds the chat, makes sure it is the right one, types, and sends like anybody would: with the usual question."""
+        from . import do_windows  # here, as it needs extras.py first
+        if not want:
+            return ""
+        names = message.names(want.app)
+        front = winio.window_exe(winio.foreground())
+        app = next((n for n in names if do_windows.is_open(n)), "") or next((a[0] for n in names for a in self.controls.known_apps() if a[0].casefold() == n.casefold()), "")
+        if not want.app:  # the chat app in front, or the only one that is open
+            open_ = [(kind, n) for kind, all_ in message.APPS.items() for n in all_ if do_windows.is_open(n)]
+            kinds = {kind for kind, _ in open_}
+            app = next((n for kind, n in open_ if kind in front.casefold()), "") or (open_[0][1] if len(kinds) == 1 else "")
+        if not app:
+            return ""
+        kind = next(k for k, all_ in message.APPS.items() if app.casefold() in [n.casefold() for n in all_] or want.app.startswith(k))
+        text = want.text
+        if want.language:
+            self.model = agent.model = self._team("tasks")
+            self.model.asking = self._asking
+            agent.log("status", "Translating")
+            text = edits.tidy("".join(agent.think(lambda: edits.request("translate", text, want.language, ""), edits.SYSTEM, see=False)), text)
+            agent.guard_stop()
+            if not text:
+                return ""
+        if want.who:
+            said = agent.at_once(steps, [f"open {instant._quoted(app)}"], "ok")
+            if agent.refused or not said:
+                return said
+        elif kind not in front.casefold():
+            return ""  # “them” is only clear in the chat in front
+        try:
+            there = self._chat(agent, steps, want.who, message.JUMP.get(kind, "")) if want.who else self._open_chat(agent)
+            if agent.refused:
+                return agent.refused[0]
+            if there and not text:
+                agent.ok = True
+                return f"The chat with {there} is open."
+            if there:
+                agent.named, agent.sending = ("type",), True
+                right = lambda: bool(agent.focused) and message.shows(there, winio.window_title(agent.hwnd), agent.focused["name"])
+                said = agent.at_once(steps, lambda: [f"type {instant._quoted(text)}", "press enter"] if right() else [], f"Sent to {there}: “{text}”")
+                if said:
+                    return said
+        finally:
+            agent.named, agent.sending = None, False
+        agent.ok = False
+        agent.history.append(f"(“{app}” is open. {'The chat with ' + there + ' is open too.' if there else 'I could not find the chat with ' + (want.who or 'them') + '.'}{' The text to send is: ' + text if text else ''}{'. It is typed into the box already, but not sent' if agent.did and agent.did[-1][0].verb == 'type' and agent.did[-1][0].text == text else ''})")
+        return ""
+
+    def _open_chat(self, agent: Agent) -> str:
+        """Who the chat in front is with, when its box to type in has the keyboard."""
+        agent.look()
+        f = agent.focused
+        return message.other(f["name"]) if f and f["role"] in ("Edit", "Document") and not f["password"] and not agent.private else ""
+
+    def _chat(self, agent: Agent, steps: str, who: str, jump: str) -> str:
+        """Opens the chat with `who` and gives back the name it has there, or "" when it is not certainly the right one."""
+        def rows() -> list[dict]:
+            agent.look()
+            return [e for e in agent.items if e["role"] in direct._ROWS and not re.search(r"\b(?:server|channel|category)\b", e["name"], re.I)] if not agent.private else []
+
+        def field() -> str:
+            f = agent.focused
+            return f["name"] if f and f["role"] in ("Edit", "Document") and not f["password"] else ""
+
+        def go(items: list[dict]) -> str:
+            n, _ = direct.find(who, items, agent.screen)
+            if not n:
+                return ""
+            row = items[n - 1]
+            name = message.person(row["name"])
+            agent.named = agent.ident(row)
+            if not agent.at_once(steps, lambda: [f"click #{i}" for i, e in enumerate(agent.items, 1) if agent.ident(e) == agent.ident(row)][:1], "ok") or agent.refused:
+                return ""
+            for _ in range(8):
+                if agent.stop.wait(0.25):
+                    raise Stopped("Stopped.")
+                agent.look()
+                if field() and message.shows(name, winio.window_title(agent.hwnd), field()):
+                    return name
+            return ""
+        first = rows()
+        if field() and message.shows(who, winio.window_title(agent.hwnd), field()):
+            return who  # it is open already
+        if there := go([e for e in first if re.search(r"direct message", e["name"], re.I)] if jump == "ctrl+k" and any("direct message" in e["name"].casefold() for e in first) else first if not jump else []):
+            return there
+        if not jump or agent.refused:
+            return ""
+        agent.named = ("type",)
+        if not agent.at_once(steps, [f"press {jump}"], "ok") or agent.refused or agent.stop.wait(0.5):
+            return ""
+        before = {agent.ident(e) for e in first}
+        if not agent.at_once(steps, [f"type {instant._quoted(who)}"], "ok") or agent.refused:
+            return ""
+        for _ in range(6):
+            if agent.stop.wait(0.35):
+                raise Stopped("Stopped.")
+            if new := [e for e in rows() if agent.ident(e) not in before]:
+                if there := go(new):
+                    return there
+                break
+        agent.at_once(steps, ["press esc"], "ok")
+        return ""
 
     def _instant(self, words: str, front: str = "") -> instant.Now | None:
         return instant.read(words, datetime.now(), lambda: front or self._title(), set(self.board.items), self.controls.known_apps)
@@ -718,7 +904,7 @@ class App:
         try:
             if not (self.agent and self.agent.hold.is_set()):
                 self.working("Waiting for you")
-                self.ui.send("ask", action=action, why=f"I'm asking because {why}.", always=entry["shown"] if entry else "")
+                self.ui.send("ask", action=action, why=f"I'm asking because {why}.", always=entry["shown"] if entry and why != EVERY else "", rest=why == EVERY)
             for _ in range(patience * 10):
                 if self.agent and self.agent.hold.is_set():
                     raise Interrupted
@@ -1019,7 +1205,7 @@ class App:
 
     def _open_early(self, words: str) -> None:
         """The app a sentence starts with opens at the first pause. Everything else waits until the user has finished."""
-        if self.opened or self.agent or self.saved["teach"] or self.mode() not in ("auto", "turbo"):
+        if self.opened or self.agent or self.snip or self.saved["teach"] or self.mode() not in ("auto", "turbo"):
             return
         if app := self._named(early.app_to_open, words):
             self.opened = app[0]
@@ -1046,28 +1232,35 @@ class App:
         if self.outcomes is not None and threading.current_thread() is not self.planner:
             self.ui.send("result", text="I'm working through a plan. Stop it first, or wait until it's done.", task="", preview=False, ok=False, how="", undo=False)
             return
-        if self._watching(task):
+        if not self.snip and self._watching(task):
             return
-        if not self.busy and (say := self._switch(task)):
+        if snip.asked(task) and not self.busy:
+            self.ui.send("state", s="ready")  # the bar thinks a task began
+            self.ui.send("snip")
+            return
+        asks = not self.busy and not follow and self.outcomes is None and not self.snip  # with a picture, all words are about it
+        if not self.busy and not self.snip and (say := self._switch(task)):
             self.result(say, ok=True)
             return
-        if CLIPS.on and (copied := instant.copied(task)):  # shown to the user, and kept out of the past tasks and of what the AI gets
+        if not self.snip and CLIPS.on and (copied := instant.copied(task)):  # shown to the user, and kept out of the past tasks and of what the AI gets
             self.result(copied, ok=True)
             return
-        if not self.busy and not follow and self.outcomes is None and (say := self._known(task)):
+        if asks and (say := self._known(task)):
             self.result(say, ok=True)
             return
-        if not self.busy and not follow and self.outcomes is None and (say := self.plans.talk(task, self.last)):
+        if asks and (say := self.plans.talk(task, self.last)):
             self.result(say, ok=True)
             return
-        if not self.busy and not follow and self.outcomes is None and (say := self._extras(task)):
+        if asks and (say := self._extras(task)):
             self.result(say, ok=True)
             return
         if mode == "turbo" and self.mode() != "turbo":
             mode = self.mode()  # it ran out a moment ago
-        if self.last and AGAIN.fullmatch(task.strip(" .!")):
+        if not self.snip and self.last and AGAIN.fullmatch(task.strip(" .!")):
             task = self.last
-        if (follow or fresh) and self.filled[0] == task:
+        if self.snip:
+            steps, follow, fresh = task, False, False
+        elif (follow or fresh) and self.filled[0] == task:
             steps = self.filled[1]  # the same as in the preview, blanks included
         elif (steps := self._filled(task, values)) is None:
             self.opened = ""  # the user may cancel, and then it says nothing about the next task
@@ -1085,7 +1278,7 @@ class App:
             self.steps, self.did, self.logged, self.unshown, self.who = [], [], 0, None, ""
             self.unsure = False
             self._said()  # left over from before
-        if not edits.job_of(task) and not undo.asked(task) and self.outcomes is None:  # next time something else is selected
+        if not self.snip and not edits.job_of(task) and not undo.asked(task) and self.outcomes is None:  # next time something else is selected
             self.last = task
             self.saved.remember(task)
             self.lists()
@@ -1097,7 +1290,7 @@ class App:
 
     def _alone(self, agent: Agent, steps: str, opened: str) -> str:
         """What needs no model at all. "" for everything else."""
-        if said := self._pointed(agent, steps) or self._direct(agent, steps):
+        if said := self._pointed(agent, steps) or self._day(agent, steps) or self._message(agent, steps, message.wanted(steps)) or self._direct(agent, steps) or self._message(agent, steps, message.chat(steps)):
             return said
         if self.memory.find(steps):
             return ""  # the user has shown how they want it
@@ -1130,13 +1323,13 @@ class App:
                 agent.named = agent.ident(agent.items[n - 1]) if hit[1] else None
                 return [f"click #{n}{want[1]}"]
             if text and agent.focused and (agent.focused["role"] in ("Edit", "ComboBox") or agent.focused["role"] == "Document" and agent.exe in safety._WRITING) and not agent.focused["password"]:
-                agent.named = ("type",)
+                agent.named, agent.sending = ("type",), text[1]
                 return [f"type {instant._quoted(text[0])}", *["press enter"] * text[1]]
             return []
         if not want and not text:
             return ""
         said = agent.at_once(steps, there, f"Clicked “{want[0]}”." if want else "Typed and sent." if text[1] else "Typed.")
-        agent.named = None  # what a model does from here on is its own idea
+        agent.named, agent.sending = None, False  # what a model does from here on is its own idea
         if agent.did or agent.refused:
             return said
         agent.ok = False
@@ -1199,7 +1392,8 @@ class App:
         back = False  # whether this task can be undone
         acts = mode not in ("plan", "teach")
         opened, self.opened = self.opened, ""
-        steps = study(task) or steps or self.saved.routine(task) or task
+        picture, self.snip = self.snip, None
+        steps = steps or task if picture else study(task) or steps or self.saved.routine(task) or task
         try:
             note(f"task ({mode}): {steps}")
             self.agent = agent = Agent(
@@ -1220,7 +1414,9 @@ class App:
             self._calm(agent)  # it may have been switched off a moment ago
             self.plan = None
             alone, text = acts and not follow, ""
-            if acts and undo.asked(steps):
+            if picture:
+                text, alone = self._about(agent, picture, steps), False
+            elif acts and undo.asked(steps):
                 text, agent.ok = self._undo(mode)
                 how, alone = "pc", False
             else:
@@ -1276,7 +1472,7 @@ class App:
             self.past.append((time.monotonic(), f"Task: {agent.wanted(steps)}\nDone: {did or 'nothing'}\nSaid: {text}"))
         if agent and agent.refused:
             text += "\n\nI skipped:\n" + "\n".join(agent.refused)
-        if agent and not previewed and not self.stop.is_set() and not edits.job_of(steps) and not (
+        if agent and not previewed and not picture and not self.stop.is_set() and not edits.job_of(steps) and not (
                 self.filled[2] and self.filled[1] == steps):  # selected text and secrets stay out of it
             self.history.add(steps, text, self.did, ok, how)
             if ok and steps == task:

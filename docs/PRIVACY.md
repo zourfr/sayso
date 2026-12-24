@@ -38,7 +38,10 @@ one is busy. To keep tasks on your PC, connect only Ollama or LM Studio. Speakin
 
 ## Other things that go out
 
-- **Weather:** the place you name goes to open-meteo.com.
+- **A box you draw on the screen:** only that picture goes to the AI service, and only when you ask something about it. It is
+  never saved. Password managers and your never-touch list are blacked out in it too.
+- **Weather:** the place you name goes to open-meteo.com. So does the town you told Sayso you live in, when you say "good
+  morning".
 - **Money rates:** the two currencies go to frankfurter.dev.
 - **Short answers** about people and things: the words you look up go to duckduckgo.com.
 - **Searches, maps and pages:** your web browser opens them, and those sites see them as usual.
@@ -63,8 +66,7 @@ Settings and history are in `%LOCALAPPDATA%\Sayso`:
 | `crash.txt` | Details if Sayso had to close |
 
 - **Keys and the ChatGPT sign-in** are in Windows Credential Manager, not in these files.
-- **"Hey Sayso"** is off by default. When it is on, the microphone stays on and Windows' own speech recognizer listens for the
-  two words on your PC. Nothing is recorded or sent before you say them.
+- **The microphone** is only on while you hold a key, after you press the microphone button, or during the check-up.
 - **The setup file** from `save my setup` is a plain file in Documents. It holds routines, plans, saved texts, app notes, your
   instructions and what you asked Sayso to remember. It holds no keys.
 - **Clipboard history** is off by default and kept only in memory, until Sayso closes.

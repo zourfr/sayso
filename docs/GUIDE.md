@@ -7,7 +7,7 @@ Say or type the examples in `this style`. Quick actions work in English.
 [Notes](#notes-on-the-screen) · [Drawing](#drawing) · [Learn from a page](#learn-from-a-page) ·
 [Watch me do this](#watch-me-do-this) · [Routines](#routines) · [Clipboard history](#clipboard-history) ·
 [Find my file](#find-my-file) · [Window layouts](#window-layouts) · [Focus time](#focus-time) · [Study helper](#study-helper) ·
-[Hey Sayso](#hey-sayso) · [Remember things](#remember-things) · [Documents and files](#documents-and-files) ·
+[Messages](#messages) · [Ask about a part of the screen](#ask-about-a-part-of-the-screen) · [Your day](#your-day) · [Remember things](#remember-things) · [Documents and files](#documents-and-files) ·
 [Slow PC](#slow-pc) · [Move to another PC](#move-to-another-pc) ·
 [Dictation](#dictation) · [Click by number](#click-by-number) · ["This"](#this) · [Modes and ways](#modes-and-ways) ·
 [Connectors](#connectors) · [Order and jobs](#order-and-jobs) · [Practice window](#practice-window) · [Updates](#updates) ·
@@ -35,15 +35,34 @@ In **Settings > Memory** you can add notes for apps and sites, one per line, suc
 
 Say `what can I say?` for examples. They fit the app in front of you.
 
-## Hey Sayso
-
-Turn on **Start listening when I say "Hey Sayso"** in Settings > Voice. It is off by default.
-
-Say `Hey Sayso` in one go, wait until the bar listens, then say your task. The microphone stays on for this. Windows' own
-speech recognizer listens for these two words on your PC. It needs English speech in Windows, and it can miss or mishear you now
-and then.
-
 `read this aloud` reads the selected text, or else the page. Say or type anything to stop.
+
+While you type, the bar shows the rest of the sentence in grey when it knows one: from your routines, from what you asked before,
+an app's name, or something Sayso can do. **Tab** adds it.
+
+## Messages
+
+- `message Sam on Discord: I'm on my way` · `dm Sam that I'll be late` · `send "good night" to Mira on Telegram`
+- `message Sam on Discord in Spanish "see you tomorrow"` translates it first. Only that needs the AI.
+- `open Discord and click on Sam's dm` only opens the chat. `tell them "on my way"` writes into the chat in front.
+
+Sayso opens the app, finds the chat and checks that the name fits before it types. Then it shows the text and asks before it
+sends. If you name no app, it takes the chat app in front, or the only one that is open. When it can't find the chat, the AI
+takes over.
+
+In Discord, Telegram and Slack it can search for the chat. In WhatsApp, Messenger, Zalo, Signal and Teams it finds chats that
+are visible in the list.
+
+## Ask about a part of the screen
+
+Press the box button in the bar, or say `snip`. Drag a box, then press **Copy the text**, **Explain** or **Translate**, or type
+or say a question. Only that picture goes to the AI. It is not saved, and Esc throws it away.
+
+## Your day
+
+- `good morning` or `brief me`: the weather, today's plans and reminders, and what you missed. For the weather, say once:
+  `remember that I live in Hanoi`.
+- `what did I do today?` · `recap yesterday` · `weekly recap`: what you asked Sayso, from the history on your PC.
 
 ## Remember things
 
@@ -259,6 +278,8 @@ Click the mode button in the bar.
 
 - **Ways:** Hands-on (uses your mouse and keyboard), Alongside (works in one window while you use another), Show me (points,
   you click). Say `work alongside me` or `show me`.
+- In Always ask, **Allow the rest of this task** stops the questions until the task ends. Sending, deleting, buying and signing in
+  still ask.
 - **Modes:** Always ask, Rehearse, Auto, Turbo. Say `switch to Rehearse`. Turbo is turned on by hand only, for one hour.
 
 ## Connectors
@@ -315,7 +336,9 @@ Running the same one again repairs Sayso.
 | F9 (held) | Speak |
 | F8 (held) | Dictate into a text box |
 | Enter | Start, or go on after a pause |
+| Tab | Add the grey rest of the sentence |
 | Y / N | Answer "Is this OK?" |
+| A | Allow the rest of this task (in Always ask) |
 | Up / Down | Move through the list under an empty bar |
 | Esc twice | Stop |
 

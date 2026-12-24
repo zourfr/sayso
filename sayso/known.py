@@ -29,7 +29,7 @@ _ANYWHERE = ["open Spotify and play Say So by Doja Cat", "click Send", "type “
              "remember that my dog is called Mochi", "when I say work time, open Claude and turn on do not disturb", "make a budget sheet for a trip to Da Nang", "undo that"]
 _HERE = (({"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"},
           ["summarize this page", "tell me when this page changes", "search on YouTube for lo-fi", "quiz me on this page", "close the tab"]),
-         ({"discord.exe", "discordptb.exe", "telegram.exe", "whatsapp.exe", "slack.exe", "ms-teams.exe"}, ["click on the chat with Sam", "type “be right there” and send it", "translate this to Vietnamese", "catch me up on this chat"]),
+         ({"discord.exe", "discordptb.exe", "telegram.exe", "whatsapp.exe", "slack.exe", "ms-teams.exe"}, ["message Sam: be right there", "click on the chat with Mira", "translate this to Vietnamese", "catch me up on this chat"]),
          ({"explorer.exe"}, ["tidy my downloads", "zip my photos folder", "find duplicate photos", "make these pictures smaller", "show my biggest files"]),
          ({"winword.exe", "notepad.exe", "excel.exe", "powerpnt.exe"}, ["fix the spelling of this", "make this shorter", "read this aloud", "make it a Word file in Documents"]),
          ({"spotify.exe"}, ["play Say So by Doja Cat", "next song", "volume 30", "pause when I'm in a call"][:3]))

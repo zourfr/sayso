@@ -17,6 +17,7 @@ from .commands import OWN, ACTS, Command, answer_in, describe, parse, tidy, verb
 from .model import LAST_SILENCE, SILENCE, SYSTEM, TEACH, Gemini, ModelError
 from .quiet import NeedsMouse
 
+EVERY = "you chose to be asked every time"
 MAX_TURNS = 20
 MAX_SECONDS = 300
 MAX_LESSON = 40
@@ -80,6 +81,7 @@ class Agent:
         winio.hide = lambda exe, title: bool(safety.barred(never, exe, title))
         self.ask = ask if act and ask in ("always", "never") else "auto"  # a preview asks nothing and looks the same in every mode
         self.allowed, self.allow = list(allowed or []), allow  # what the user always allows, and how to keep one more
+        self.sending = False  # the next Enter sends a message to somebody
         self.entry: dict | None = None  # what "always allow" would keep for this step, None when it can't be kept
         self.private = False  # the window in front is on that list, so the model is not told what it says
         self.never = never  # the user's list of apps and sites to leave alone
@@ -347,6 +349,8 @@ class Agent:
             verdict, why = safety.stricter((verdict, why), (safety.ASK, "something on the screen is giving me orders"))
         if verdict == safety.JUDGE and self.named and (cmd.verb == "click" and target and self.ident(target) == self.named or cmd.verb == "type" and self.named == ("type",)):
             return safety.ALLOW, ""  # the user said its name
+        if verdict == safety.JUDGE and self.sending and cmd.verb == "press" and set(cmd.keys) & {"enter", "return"}:
+            return safety.ASK, "it sends a message"  # certain, so no model is asked how risky it is
         if verdict != safety.JUDGE or self.ask != "auto":  # in the other modes settle() knows the answer
             return verdict, why
         on = target or moved or (focused if cmd.verb in ("press", "type") else None)
@@ -383,7 +387,7 @@ class Agent:
         if self.ask == "never" or verdict == safety.ASK and self.ask == "auto" and safety.kept(self.entry, self.allowed):
             return safety.ALLOW, ""
         if self.ask == "always" and verdict != safety.ASK and cmd.verb not in {"scroll", *safety.LOOKING}:
-            return safety.ASK, "you chose to be asked every time"
+            return safety.ASK, EVERY
         return verdict, why
 
     def approved(self, shown: str, why: str) -> bool:
@@ -395,6 +399,8 @@ class Agent:
             self.answering += time.monotonic() - began
         if self.stop.is_set():
             raise Stopped("Stopped.")
+        if answer == "rest" and why == EVERY:
+            self.ask = "auto"  # for the rest of this task, with every check that Auto has
         if entry and answer == "always":
             self.allow(entry)
             self.allowed.append(entry)
@@ -981,7 +987,7 @@ class Agent:
         """What the words themselves say, without asking a model. "" when a model has to do it after all."""
         self.ok = False
         self.hands.rebase()
-        self.look(read=callable(lines))
+        self.look(read=callable(lines) or any(line.startswith(("press", "type")) for line in lines))  # where the keys go has to be known
         self.focus_known = True
         self.plan = Plan(task, self.hwnd, None)
         lines = lines() if callable(lines) else lines  # what depends on the controls
@@ -990,9 +996,12 @@ class Agent:
             for line in lines:
                 cmd = parse(line)
                 self.told = ""
+                before = len(self.did)
                 (self.own(cmd) if cmd.verb in OWN else self.extra(task, cmd) if cmd.verb in extras.ACTIONS else self.run_command(task, cmd))
                 if self.refused:
                     break
+                if len(self.did) == before and cmd.verb not in OWN and cmd.verb not in extras.ACTIONS:
+                    return ""  # the screen changed under it, so it was not done
                 left -= 1
                 told += [self.told.strip()] * (self.told.strip() not in ("", *told))
                 if cmd.verb == "open" and left:

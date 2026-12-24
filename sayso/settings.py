@@ -23,7 +23,7 @@ _SERVICES = [{"id": "gemini", "jobs": list(_JOBS)}, {"id": "openrouter", "jobs":
              {"id": "groq", "jobs": list(_JOBS)}, {"id": "chatgpt", "jobs": ["tasks", "teach"]}, {"id": "ollama", "jobs": ["tasks", "teach"]},
              {"id": "openai", "jobs": list(_JOBS)}, {"id": "anthropic", "jobs": ["tasks", "teach", "safety"]}, {"id": "deepseek", "jobs": ["tasks", "teach", "safety"]},
              {"id": "lmstudio", "jobs": ["tasks", "teach"]}, {"id": "custom", "jobs": ["tasks", "teach"]}]  # in the order they are asked, with what each one does
-DEFAULTS = {**{k: v[0] for k, v in CHOICES.items()}, "place": "center", "speak": False, "instructions": "", "never": "", "or_model": "", "local_model": "", "keys": [], "services": _SERVICES, "mic": "", "board": [], "wake": False, "early": True, "steps": False,
+DEFAULTS = {**{k: v[0] for k, v in CHOICES.items()}, "place": "center", "speak": False, "instructions": "", "never": "", "or_model": "", "local_model": "", "keys": [], "services": _SERVICES, "mic": "", "board": [], "early": True, "steps": False,
             "reminders": [], "plans": [], "facts": [], "offered": [], "ran": [], "layouts": {}, "clips": False, "howtos": [], "looked": "", "texts": [], "learn": True, "learned": [], "teach": False, "allowed": [], "history": True, "language": "", "usage": {"day": "", "keys": {}}, "speed": {},
             "routines": [], "recent": [], "words": "", "app_notes": "", "names": True, "trusted": [], "seen": ""}  # seen: the version whose news was shown
 _saving = threading.Lock()

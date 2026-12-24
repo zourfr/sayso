@@ -352,7 +352,7 @@ public static partial class Ui {
   static void Resize(double width) {
     Get<Grid>(pill, "Pill").BeginAnimation(FrameworkElement.WidthProperty, To(width, 220, Out));
   }
-  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "Steps", "Teach", "Home", "Ahead" };
+  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
   static string shown = ""; // the open card
   static bool On(string card) { return shown == card; }
   static bool fresh; // the card just opened, so its height has nothing to ease from
@@ -362,6 +362,7 @@ public static partial class Ui {
     if (which != "Blanks" && state != "listening") blankTask = ""; // closed: what is said next is a new request
     string was = shown;
     if (which == "" && was == "") return;
+    if (was == "SnipCard" && which != "SnipCard" && state == "ready") Unsnip(false);
     var card = Get<Grid>(pill, "Card");
     var scale = Get<ScaleTransform>(pill, "CardScale");
     var move = Get<TranslateTransform>(pill, "CardMove");
@@ -447,19 +448,6 @@ public static partial class Ui {
     notice = true;
     Tell("ResultText");
   }
-  static bool wake; // "Hey Sayso" is on
-  static void Wake() {
-    Ear.Want(wake && state != "listening", () => pill.Dispatcher.BeginInvoke(new Action(() => {
-      if (!wake || state == "listening") return;
-      Say("");
-      Send("t", "mic");
-    })), bad => pill.Dispatcher.BeginInvoke(new Action(() => {
-      wake = false;
-      loading = true; Get<CheckBox>(pill, "Wake").IsChecked = false; loading = false;
-      Keep("wake", false);
-      Notice(bad);
-    })));
-  }
   static void State(string next, string text) {
     if (notice && next != "paused") { notice = false; if (On("Result")) Card(""); }
     bool changed = next != state, typing = next == "ready" || next == "paused", talking = next == "working" || next == "teach";
@@ -502,6 +490,8 @@ public static partial class Ui {
     Swap("Gear", next == "ready", false);
     Swap("Mic", next == "ready", false);
     Swap("Mode", next == "ready", true);
+    Show(Get<Button>(pill, "Snip"), next == "ready" && Get<TextBox>(pill, "Task").Text == "");
+    if (next != "ready") Ghost("");
     PopIn("More", next == "working");
     PopIn("Go", typing);
     PopIn("Stop", working);
@@ -510,15 +500,15 @@ public static partial class Ui {
     Get<Button>(pill, "Stop").ToolTip = next == "listening" ? "Done speaking (Esc twice cancels)" : "Stop (Esc twice)";
     if (next != "teach" && On("Teach")) Card("");
     if (!changed) return;
-    Wake();
     TrayState(next);
     LookLike(next);
-    Get<TextBlock>(pill, "Hint").Text = next == "paused" ? "Paused. Go on, or change it?" : "What should I do?";
+    Get<TextBlock>(pill, "Hint").Text = next == "paused" ? "Paused. Go on, or change it?" : held ? "Ask about it" : "What should I do?";
     Get<Button>(pill, "Go").IsEnabled = next == "paused" || Get<TextBox>(pill, "Task").Text.Trim() != "";
     AutomationProperties.SetName(Get<Button>(pill, "Go"), next == "paused" ? "Continue" : "Start");
     Get<Button>(pill, "Go").ToolTip = next == "paused" ? "Continue (Enter)" : "Start (Enter)";
     if (next == "ready") Place(home, pillHandle);
     if (next == "working" && shown == "") Card(Back());
+    if (next == "ready" && held && shown == "") Card("SnipCard"); // it heard nothing
     if (next == "listening") {
       Say("");
       Card("");
@@ -639,6 +629,7 @@ public static partial class Ui {
     Unfix(false);
     if (!bySpeech) spoken = "";
     blankTask = "";
+    Unsnip(true); // the words are about it
     task = words;
     said = words.Replace("\r", "").Replace("\n", " ");
     Card("");
@@ -709,13 +700,14 @@ public static partial class Ui {
     else Send("t", "continue", "text", change, "fixed", wrong);
   }
   static void Answer(bool yes) { Answer(yes, false); }
+  static bool askRest; // "always" on the question means: for the rest of this task
   static void Answer(bool yes, bool always) {
     if (!On("Ask")) return; // already answered
     Card(Back());
     if (yes) Squash(240, 0.9, 1.05, 1); else Shake(); // a nod, or no
     Style(pill, NoActivate, true);
     GiveBack();
-    Send("t", "answer", "yes", yes, "always", always);
+    Send("t", "answer", "yes", yes, "always", always && !askRest, "rest", always && askRest);
   }
 
   // ---- what to do again, shown under an empty bar
@@ -895,7 +887,6 @@ public static partial class Ui {
     Choice(DictateButtons, DictateIds, "dictate_key", n => { dictateKey = DictateIds[n]; DictateShown(); });
     Choice(QuietButtons, QuietIds, "quiet_after", n => { });
     Tickbox("Speak", "speak", on => { speak = on; if (!on) Say(""); });
-    Tickbox("Wake", "wake", on => { wake = on; Wake(); });
     Tickbox("Early", "early", on => { });
     Tickbox("AllSteps", "steps", on => { stepsAlways = on; });
     Tickbox("Learn", "learn", on => { });
@@ -949,7 +940,6 @@ public static partial class Ui {
     Pick(DictateButtons, DictateIds, S(m, "dictate_key"));
     Pick(QuietButtons, QuietIds, S(m, "quiet_after"));
     Get<CheckBox>(pill, "Speak").IsChecked = speak;
-    wake = B(m, "wake"); Get<CheckBox>(pill, "Wake").IsChecked = wake; Wake();
     Get<CheckBox>(pill, "Early").IsChecked = B(m, "early");
     Get<CheckBox>(pill, "AllSteps").IsChecked = B(m, "steps");
     Get<CheckBox>(pill, "Learn").IsChecked = B(m, "learn");
@@ -984,6 +974,8 @@ public static partial class Ui {
     Get<StackPanel>(pill, "Body").SizeChanged += (s, e) => { if (e.HeightChanged) Plates(e.NewSize.Height); };
     box.TextChanged += delegate {
       Show(Get<TextBlock>(pill, "Hint"), box.Text == "");
+      Show(Get<Button>(pill, "Snip"), box.Text == "" && state == "ready");
+      Typed(box.Text);
       go.IsEnabled = state == "paused" || box.Text.Trim() != "";
       if (box.Text != "" && !working) Look(3.2, 0.6, 160); // reads along
       if (box.Text != "" && state == "ready") Send("t", "typing", "text", box.Text);
@@ -992,15 +984,18 @@ public static partial class Ui {
       else if (box.Text == "" && !working && (shown == "" || On("Ahead"))) { if (box.IsKeyboardFocused) Home(); else Card(""); }
     };
     box.KeyDown += (s, e) => { if (Entered(e)) Soon(Submit); };
+    box.SelectionChanged += delegate { if (rest != "" && box.CaretIndex != box.Text.Length) Ghost(""); };
     pill.PreviewKeyDown += (s, e) => {
       Key k = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
       if (On("Ask")) {
         if ((k == Key.Y || k == Key.N) && (e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None)) return; // only a deliberate press
         if (k == Key.Y) { Answer(true); e.Handled = true; }
         else if (k == Key.N || k == Key.Escape) { Answer(false); e.Handled = true; }
+        else if (k == Key.A && askRest && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None) { Answer(true, true); e.Handled = true; }
         return;
       }
       if (e.Key == Key.ImeProcessed) return; // it belongs to the input method
+      if (k == Key.Tab && Finish()) { e.Handled = true; return; }
       if (On("Home") && (k == Key.Down || k == Key.Up)) {
         var at = Keyboard.FocusedElement as UIElement;
         if (at == box) { if (k == Key.Down) Get<StackPanel>(pill, "Home").MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
@@ -1081,6 +1076,7 @@ public static partial class Ui {
     Blink(pill, "P");
     BuildSettings();
     BuildHeard();
+    BuildSnip();
 
     HwndSource.FromHwnd(pillHandle).AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool done) => {
       if (m == 0x312) { if (pill.IsActive) Toggle(); else Open(); done = true; } // from another app it comes to the user, from the bar it closes
@@ -1109,7 +1105,9 @@ public static partial class Ui {
         if (!hasKey) OpenSetup(1); else if (!B(m, "quiet")) Open();
         break;
       case "lists": Lists(m); break;
-      case "foresee": Foresee(S(m, "words"), S(m, "how"), S(m, "text")); break;
+      case "foresee": Foresee(S(m, "words"), S(m, "how"), S(m, "text")); if (S(m, "words") == Get<TextBox>(pill, "Task").Text) Ghost(S(m, "rest")); break;
+      case "snip": Snipping(); break;
+      case "snipped": Snipped(S(m, "picture")); break;
       case "picked": picked = S(m, "text"); language = S(m, "language"); if (picked != "" && !working && Get<TextBox>(pill, "Task").Text == "" && (shown == "" || On("Home") || On("Result"))) Home(); break;
       case "open": Open(); break;
       case "state":
@@ -1137,10 +1135,13 @@ public static partial class Ui {
         Get<TextBlock>(pill, "AskAction").Text = S(m, "action");
         Get<TextBlock>(pill, "AskWhy").Text = S(m, "why");
         Get<ScrollViewer>(pill, "AskScroll").ScrollToTop();
-        Show(Get<Button>(pill, "Always"), S(m, "always") != "");
-        Get<Button>(pill, "Always").Content = new TextBlock { Text = "Always allow: " + S(m, "always"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-        AutomationProperties.SetName(Get<Button>(pill, "Always"), "Always allow: " + S(m, "always"));
-        Get<Button>(pill, "Always").ToolTip = "You can take this back in Settings, under Safety";
+        askRest = B(m, "rest");
+        string more = askRest ? "Allow the rest of this task" : "Always allow: " + S(m, "always");
+        Show(Get<Button>(pill, "Always"), askRest || S(m, "always") != "");
+        Get<TextBlock>(pill, "AskKeys").Text = openKey < 0 ? "" : "Or press " + OpenNames[openKey] + ", then Y or N" + (askRest ? ", or A for the rest" : "");
+        Get<Button>(pill, "Always").Content = new TextBlock { Text = more, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        AutomationProperties.SetName(Get<Button>(pill, "Always"), more);
+        Get<Button>(pill, "Always").ToolTip = askRest ? "Sending, deleting, buying and signing in still ask" : "You can take this back in Settings, under Safety";
         if (pointer.IsVisible) Look("ask");
         Card("Ask");
         Tell("AskAction");

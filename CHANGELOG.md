@@ -2,6 +2,27 @@
 
 Newest first.
 
+## 1.1.0
+
+New:
+
+- "Message Sam on Discord: I'm on my way" opens the chat and types your words, without AI. It checks that the right chat is
+  open and asks before it sends. Discord, Telegram and Slack are searched; in other chat apps it looks in the visible list.
+  "... in Spanish" translates it first.
+- Draw a box on the screen with the new button in the bar, or say "snip". Copy its text, explain it, translate it or ask about it.
+- The bar shows the rest of your sentence in grey. Tab adds it.
+- "Allow the rest of this task" on the question card in Always ask. Sending, deleting, buying and signing in still ask.
+- "Good morning" tells you the weather, today's plans and what you missed. "What did I do today?" sums up your day.
+
+Fixed:
+
+- A step that Sayso skipped because the screen changed could be reported as done in quick actions.
+- "Set light mode at 10:10 PM" and "dark mode at 8 pm" are planned at once, without AI.
+
+Removed:
+
+- "Hey Sayso". It was not reliable enough. Hold F9 or press the microphone instead.
+
 ## 1.0.0
 
 Quicker and more reliable:

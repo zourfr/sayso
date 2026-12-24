@@ -28,6 +28,7 @@
         <!-- Typing -->
         <Grid x:Name="Compose" Grid.Column="1" Margin="10,0,6,0">
           <TextBlock x:Name="Hint" Text="What should I do?" Foreground="#D3E3F8" FontSize="17" VerticalAlignment="Center" Margin="3,0,0,1" IsHitTestVisible="False"/>
+          <TextBlock x:Name="Rest" Foreground="#B4C9E6" FontSize="17" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed"/>
           <TextBox x:Name="Task" FontSize="17" Foreground="White" CaretBrush="#FFD27A" SelectionBrush="#FFD27A" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" MaxLength="2000" AutomationProperties.Name="What should I do?"/>
         </Grid>
         <!-- Working -->
@@ -51,6 +52,7 @@
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="Mode" AutomationProperties.LiveSetting="Assertive" Style="{StaticResource Chip}" Margin="0,0,4,0"/>
+          <Button x:Name="Snip" Style="{StaticResource Icon}" Content="&#xE7A8;" ToolTip="Ask about a part of the screen" AutomationProperties.Name="Ask about a part of the screen"/>
           <Button x:Name="Gear" Style="{StaticResource Icon}" Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings"/>
           <Button x:Name="Mic" Style="{StaticResource Icon}" Content="&#xE720;" ToolTip="Speak" AutomationProperties.Name="Speak"/>
           <Button x:Name="More" Style="{StaticResource Icon}" Width="32" Height="32" Visibility="Collapsed" AutomationProperties.Name="Show the steps">
@@ -180,6 +182,19 @@
         </StackPanel>
       </DockPanel>
 
+      <!-- A part of the screen, and what to do with it -->
+      <StackPanel x:Name="SnipCard" Margin="18,18,18,18" Visibility="Collapsed">
+        <Border CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Raised}" Padding="6">
+          <Image x:Name="SnipPicture" MaxHeight="180" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="The part of the screen you chose"/>
+        </Border>
+        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+          <Button x:Name="SnipCopy" Style="{StaticResource Quiet}" Height="38" FontSize="14" Padding="15,0" Content="Copy the text" Margin="0,0,8,0"/>
+          <Button x:Name="SnipExplain" Style="{StaticResource Quiet}" Height="38" FontSize="14" Padding="15,0" Content="Explain" Margin="0,0,8,0"/>
+          <Button x:Name="SnipTranslate" Style="{StaticResource Quiet}" Height="38" FontSize="14" Padding="15,0" Content="Translate"/>
+        </StackPanel>
+        <TextBlock FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="2,11,0,0" Text="Or type a question. Only this picture goes to the AI, and it isn't saved."/>
+      </StackPanel>
+
       <StackPanel x:Name="Home" Margin="12,14,12,12" Visibility="Collapsed"/>
 
       <!-- How much Sayso may do by itself -->
@@ -291,9 +306,7 @@
             </UniformGrid></Border>
             <TextBlock Text="Microphone" Style="{StaticResource Label}"/>
             <StackPanel x:Name="Mics" Margin="0,5,0,0"/>
-            <CheckBox x:Name="Wake" Style="{StaticResource Check}" Content="Start listening when I say &#x201C;Hey Sayso&#x201D;" Margin="0,14,0,0"/>
-            <TextBlock Text="The microphone stays on for this. Windows listens for these two words on this PC, and nothing is sent before you say them." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="30,3,0,0"/>
-            <CheckBox x:Name="Early" Style="{StaticResource Check}" Content="Open an app while I'm still speaking" Margin="0,8,0,0"/>
+            <CheckBox x:Name="Early" Style="{StaticResource Check}" Content="Open an app while I'm still speaking" Margin="0,14,0,0"/>
             <CheckBox x:Name="Speak" Style="{StaticResource Check}" Content="Read answers aloud" Margin="0,8,0,0"/>
             <CheckBox x:Name="Names" Style="{StaticResource Check}" Content="Correct names and brands" Margin="0,8,0,0"/>
             <TextBlock Text="My words" Style="{StaticResource Label}"/>
