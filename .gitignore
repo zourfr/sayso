@@ -1,0 +1,13 @@
+# built files: the installers are on the Releases page
+dist/
+build/
+__pycache__/
+*.pyc
+*.log
+
+# keys and personal files
+.env
+.env.*
+*.key
+*.pem
+settings.json

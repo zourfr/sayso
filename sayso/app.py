@@ -1,0 +1,1556 @@
+"""Joins the interface (ui/, a separate process) to the agent, the microphone, the key and the settings."""
+from __future__ import annotations
+
+import ctypes
+import json
+import logging
+import queue
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from . import blanks, direct, early, edits, extras, instant, known as about, names, opening, plans, pointed, safety, settings, undo, updates, vault, voice, watched, winio
+from .board import Board
+from .commands import Command, describe, parse, verb_of
+from .agent import Agent, Interrupted, Plan, Stopped
+from .plans import Plans
+from .watch import Watch, away, study
+from .do_desk import CLIPS
+from .quiet import Quiet
+from .model import HEARING, MODELS, Gemini, Heard, ModelError
+from .history import History
+from .keys import Keys
+from .memory import Memory, command
+from .reminders import Reminders
+from .ollama import GOOD, Ollama, catalog
+from .services import NOKEY, Chat, Team, check_address, service_of
+
+REMEMBER_SECONDS = 900  # how long "it" can still mean the last task
+PAUSE_SECONDS = 600
+TURBO_SECONDS = 3600  # then it is Auto again
+AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
+
+# Shown once after an update, with the version it belongs to.
+NEWS = "1.0.0", ("Sayso 1.0.0 is here\n\n"
+                 "“Click Send” and “type hello” happen at once now.\n\n"
+                 "New: “tidy my downloads”, “make a budget sheet”, “why is my PC slow?” and “remember that …”.\n\n"
+                 "For more ideas, ask “what can I say?”")
+
+NO_MIC = ("I can't use the microphone. Check that one is plugged in, and in Windows Settings > "
+          "Privacy & security > Microphone, let desktop apps use it.")
+NO_SOUND = ("None of your microphones is sending sound. Check that yours isn't muted, and in Windows Settings > "
+            "Privacy & security > Microphone, let desktop apps use it.")
+CHOSEN_SILENT = "“{}” is sending no sound. Check that it isn't muted, or choose another microphone in Settings."
+CHECK_SECONDS = 4  # how long the check-up listens
+NOT_WRITTEN = "I couldn't turn that into text. Try again, or type it."
+# How agent.py begins when it gave up. Only used while the agent does not say itself whether it succeeded.
+GAVE_UP = ("I stopped", "I couldn't", "I kept", "That was a long lesson", "That was a preview")
+NOT_SAVED = "I couldn't save the key on this PC. Try again."
+WRONG = "Something went wrong and I stopped. Try again."
+
+LOG = logging.getLogger("sayso")
+LOG.addHandler(logging.NullHandler())
+_secrets: set[str] = set()  # never written to the log, whatever an error message quotes
+
+
+def open_log(folder: Path) -> None:
+    """log.txt, to explain afterwards what happened. Two files of 100 KB, so it never grows."""
+    folder.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(folder / "log.txt", maxBytes=100_000, backupCount=1,
+                                  encoding="utf-8", errors="replace")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    LOG.addHandler(handler)
+    LOG.setLevel(logging.INFO)
+
+
+def scrub(text: str) -> str:
+    for secret in [k for k in _secrets if len(k) >= 8]:  # keys are long
+        text = text.replace(secret, "<key>")
+    return re.sub(r"(?:AIza|gsk_|sk-or-)[\w-]{20,}", "<key>", text)
+
+
+def note(text: str, trace: bool = False) -> None:
+    if trace:
+        text += "\n" + traceback.format_exc().rstrip()
+    LOG.info("%s", scrub(text))
+
+
+def redact(entry: str) -> str:
+    """A line for the log. What Sayso types appears only as its length."""
+    if " REJECTED: " in entry:
+        line, _, why = entry.rpartition(" REJECTED: ")
+        return f"a reply line of {len(line)} characters was rejected: {why}"
+    if entry.startswith(("type ", "draw ")):
+        return re.sub(r'"(.*)"', lambda m: f"<{len(m[1])} characters>", entry, flags=re.S)
+    if verb_of(entry) in extras.ACTIONS:
+        return re.sub(r'"((?:[^"\\]|\\.)*)"', lambda m: f"<{len(m[1])} characters>", entry.split(" -> (data")[0])
+    if entry.startswith("the user saw and approved"):
+        return "the user saw and approved the previewed steps"
+    if entry.startswith("(those steps are carried out"):  # quotes the model's sentence, which can quote typed text
+        return "done was checked against a new screenshot"
+    return re.sub(r"^(Type|Typing|(?:Put|Change) .* on the screen:) “(.*)”.*", lambda m: f"{m[1]} <{len(m[2])} characters>", entry, flags=re.S)
+
+
+class Interface:
+    """The windows, in Windows' own WPF. One JSON message per line each way."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._proc = subprocess.Popen(
+            winio.helper("ui"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
+        winio.OURS.add(self._proc.pid)
+
+    def send(self, t: str, **more) -> None:
+        with self._lock:
+            try:
+                self._proc.stdin.write(json.dumps({"t": t, **more}) + "\n")
+                self._proc.stdin.flush()
+            except (OSError, ValueError):
+                pass  # it has closed; the main loop is about to notice
+
+    def messages(self):
+        for line in self._proc.stdout:
+            if line.startswith("{"):
+                try:
+                    yield json.loads(line)
+                except ValueError:
+                    note("The window sent a line that could not be read.")
+
+    def close(self) -> str:
+        """Closes the windows and returns what went wrong in them, if anything."""
+        self.send("quit")
+        try:
+            return self._proc.communicate(timeout=5)[1].strip()  # it says goodbye first
+        except (subprocess.TimeoutExpired, ValueError, OSError):
+            self._proc.kill()
+            return ""
+
+
+class App:
+    def __init__(self, ui=None, saved: settings.Settings | None = None) -> None:
+        opening.step(1)
+        self.ui = ui or Interface()
+        opening.step(2)
+        self.saved = settings.Settings() if saved is None else saved
+        self.board = Board(self.ui.send, self.saved)
+        self.keys = Keys(self.saved)
+        self.reminders = Reminders(self.saved, self._ring, self.lists)
+        self.plans = Plans(self.saved, self._ring, lambda id: self.ui.send("remind_close", id=id), self._run_plan, self.lists, self.reminders,
+                           open_apps=self._open_apps)
+        self.watch = Watch(self._read_window, lambda text, when: self._ring({"id": secrets.token_hex(4), "text": text, "when": when, "routine": ""}), self.reminders.watch_downloads)
+        self.planner = None  # the thread that works through a plan
+        self.away = self.unasked = False  # nobody is there to say yes; a yes was missing
+        self.watched: watched.Watched | None = None  # it has a reader of its own, so it is only made when it is needed
+        self.release = None  # a newer version, once GitHub told of one
+        self.outcomes: list[tuple[str, bool]] | None = None  # while a plan runs: what each step said, and whether it went well
+        self.memory = Memory(self.saved)
+        self.history = History(self.saved.file.parent, lambda: self.saved["history"])
+        self.turbo = 0.0  # until when; never saved, so a restart ends it
+        self.filled = "", "", False  # the last routine with blanks: its name as asked, what it became, and whether a blank was for a secret
+        self.joining: threading.Event | None = None  # ends the ChatGPT sign-in that is going on in the browser
+        self.did: list[str] = []  # the steps of this task, as the user sees them
+        _secrets.update(self.keys.secret.values())
+        # The message loop, the task and the keys each have a thread. This guards who is busy.
+        self.lock = threading.RLock()
+        self.last = ""  # the last task as the user said it, for "do that again"
+        self.near: list[str] = []  # names in the window in front, for the speech model
+        self.tongue = ""  # the language that was just spoken
+        self.unsure = False  # words in another language wait for the user's look, and the task has not had them
+        self.numbers: list[dict] = []  # the controls that show a number now
+        self.spot: tuple[tuple[int, int], float] | None = None  # where the mouse was when they began to speak
+        self.dictating, self.dictated = False, (0, 0.0)  # and the window and time of the last one
+        self.over = 0  # the window that was in front when Sayso was opened
+        self.unshown: tuple[str, str, bool, bool, str, bool] | None = None  # a task that ended while the user was speaking
+        self.logged = 0  # history lines already in the log
+        self._esc_was, self._last_esc, self._release = False, 0.0, False
+        self.controls = winio.Controls()
+        self.stop = threading.Event()
+        self.mic = threading.Event()  # the microphone button was pressed
+        self.talking = self.pointed = False
+        self.busy = self.closing = False
+        self.agent: Agent | None = None
+        self.model: Gemini | None = None
+        self.answer: queue.Queue | None = None
+        self.resume: queue.Queue = queue.Queue()  # what the user says after a pause; "" just continues
+        self.steps: list[str] = []
+        self.plan: Plan | None = None
+        self.past: list[tuple[float, str]] = []
+        self.setup: dict | None = None  # a setup file that waits for a yes
+        self.opened = ""  # the app that opened while the user was still speaking
+        self.who = ""  # who writes the next steps, as last shown
+        self.shown = threading.Event()  # the windows are there
+        self.checking = threading.Event()  # the check-up is using the microphone
+
+    def run(self) -> None:
+        for watch in (self._watch_keys, self._watch_clock):
+            threading.Thread(target=watch, daemon=True).start()
+        ready = asked = False
+        try:
+            for m in self.ui.messages():
+                ready = True
+                if m.get("t") == "quit":
+                    asked = True
+                    break
+                try:
+                    self.on(m)
+                except Exception:  # one bad message must not close Sayso
+                    note(f"Error while handling the message {str(m.get('t'))[:20]!r}", trace=True)
+        finally:
+            self.closing = True
+            self.halt()
+            self.controls.close()
+            problem = self.ui.close()
+            if problem:
+                note(f"The window reported: {problem[-2000:]}")
+            if ready and not asked and settings.installed():
+                subprocess.Popen(winio.helper("closed"))  # the windows ended by themselves, so nothing else can say it
+        if not ready:
+            raise RuntimeError(f"Sayso's window could not open.\n{problem}")
+
+    def on(self, m: dict) -> None:
+        kind = m["t"]
+        if kind == "ready":
+            opening.done()
+            can_autostart = settings.installed()
+            self.ui.send("init", key=bool(self.keys), quiet="--background" in sys.argv, **{**self.saved, **self._lists(), "mode": self.mode()},
+                         can_autostart=can_autostart, autostart=can_autostart and settings.starts_with_windows())
+            self.board.restore()
+            self.shown.set()
+            self.plans.started()
+            if self.saved["clips"]:
+                CLIPS.start()
+            threading.Thread(target=self._look_for_update, daemon=True).start()
+            if "--background" not in sys.argv and self.saved["seen"] != NEWS[0]:
+                self.saved.set("seen", NEWS[0])
+                if self.keys:  # for a new user everything is new
+                    self.result(NEWS[1], ok=True)
+        elif kind == "board":
+            self.board.on(m)
+        elif kind == "key":
+            threading.Thread(target=self._try_key, args=(m["key"],), daemon=True).start()
+        elif kind == "set":
+            if m["name"] == "autostart":
+                settings.start_with_windows(m["value"])
+            else:
+                if m["name"] == "mode":
+                    self.permit(m["value"])
+                    return
+                self.saved.set(m["name"], m["value"])
+                if m["name"] == "clips":
+                    (CLIPS.start if m["value"] else CLIPS.stop)()
+                if m["name"] in ("teach", "learn"):
+                    self.lists()  # which ones need no AI
+        elif kind == "mics":
+            self.ui.send("mics", names=voice.microphones(), chosen=self.saved["mic"])
+        elif kind == "services":
+            self.services()
+            if self.keys.of("ollama"):
+                threading.Thread(target=self._look_local, daemon=True).start()
+        elif kind == "connect":
+            threading.Thread(target=self._connect, args=(m["service"],), daemon=True).start()
+        elif kind == "connect_stop":
+            if self.joining:
+                self.joining.set()
+        elif kind == "test":
+            threading.Thread(target=self._test, args=(m["service"],), daemon=True).start()
+        elif kind == "key_add":
+            threading.Thread(target=self._try_key, args=(m["key"], m["service"], m.get("base", ""), m.get("model", "")), daemon=True).start()
+        elif kind == "key_name":
+            self.keys.rename(m["id"], m["name"])
+        elif kind == "job":
+            self.keys.set_job(m["service"], m["job"], m["on"])
+        elif kind == "fastest":
+            self.keys.fastest_first()
+            self.services()
+        elif kind in ("key_move", "key_remove", "service_move"):
+            if kind == "key_remove":
+                self.keys.remove(m["id"])
+                if m["id"] == "chatgpt":
+                    threading.Thread(target=self.keys.login.sign_out, daemon=True).start()  # tells OpenAI too
+            else:
+                (self.keys.move if kind == "key_move" else self.keys.move_service)(m["id"], m["by"])
+            self.services()
+        elif kind == "routine":
+            if m.get("remove"):
+                self.saved.remove_routine(m["name"])
+                for r in [r for r in self.saved["reminders"] if r["routine"] == m["name"]]:
+                    self.reminders.remove(r["id"])  # it has nothing left to start
+            else:
+                self.saved.add_routine(m["name"], m["task"])
+            self.lists()
+        elif kind == "disallow":
+            self.saved.set("allowed", [a for a in self.saved["allowed"] if a["shown"] != m["shown"]])
+            self.lists()
+        elif kind == "get_update":
+            if self.release:
+                webbrowser.open(self.release["url"])
+        elif kind == "history":
+            if m.get("remove"):
+                self.history.remove(m["remove"])
+            elif m.get("clear"):
+                self.history.clear()
+            self.ui.send("history", list=self.history.search(m.get("words", "")), words=m.get("words", ""))
+        elif kind == "reminder" and m["id"].startswith("plan"):
+            if m["what"] == "remove":
+                self.plans.remove(m["id"])
+            elif m["what"] == "edit":
+                self.ui.send("fill", text=self.plans.as_words(m["id"]))
+            elif m["what"] in ("pause", "resume"):
+                self.plans.pause(m["id"], m["what"] == "pause")
+            else:
+                self.plans.answer(m["id"], m["what"])
+        elif kind == "reminder":
+            if m["what"] == "remove":
+                self.reminders.remove(m["id"])
+            else:
+                self.reminders.answer(m["id"], m["what"])
+        elif kind == "checkup":
+            threading.Thread(target=self._checkup, daemon=True).start()
+        elif kind == "run":
+            self._learn_names(m.get("fixed", ""), m["task"])
+            self.start(m["task"], m["mode"], m.get("follow", False), m.get("fresh", False), m.get("values"))
+        elif kind == "typing":
+            how, text = self._foresee(m["text"])
+            self.ui.send("foresee", text=text, how=how, words=m["text"])
+        elif kind == "opened":
+            self.over = int(m["window"])
+            threading.Thread(target=self._selection, args=(self.over,), daemon=True).start()
+        elif kind == "unlearn":
+            self.memory.forget()
+            self.lists()
+        elif kind == "continue":
+            text = m.get("text", "")
+            self._learn_names(m.get("fixed", ""), text)
+            # What it heard wrong it may already be doing. After a look at another language nothing was done yet.
+            self.resume.put(f"You misheard me. I said: {text}" if m.get("fixed") and text and not self.unsure else text)
+            self.unsure = False
+        elif kind == "fix" and self.agent:
+            self.agent.hold.set()
+        elif kind == "trust":
+            self.saved.set("trusted", sorted({*self.saved["trusted"], m["language"]}))
+        elif kind == "next" and self.agent:
+            self.agent.next.set()
+        elif kind == "stop":
+            self.halt()
+        elif kind == "mic":
+            self.mic.set()
+        elif kind == "answer" and self.answer:
+            self.answer.put("always" if m.get("always") else m["yes"])
+
+    # -- how much Sayso may do by itself
+    def mode(self) -> str:
+        return "turbo" if time.monotonic() < self.turbo else self.saved["mode"]
+
+    def permit(self, mode: str) -> None:
+        """Turbo only ever comes from a press in Sayso's own window, never from words: those can be misheard, or come from a video.
+        "off" ends it, and the mode from before is back."""
+        self.turbo = time.monotonic() + TURBO_SECONDS if mode == "turbo" else 0.0
+        if mode not in ("turbo", "off"):
+            self.saved.set("mode", mode)
+        self._calm(self.agent)
+        note(f"permission mode: {mode}")
+        self._tell_mode()
+        self.lists()
+
+    def _calm(self, agent: Agent | None) -> None:
+        """A task that is running loses Turbo as well."""
+        if agent and agent.ask == "never" and self.mode() != "turbo":
+            agent.ask = "always" if self.saved["mode"] == "always" else "auto"
+
+    def _tell_mode(self) -> None:
+        left = max(0, self.turbo - time.monotonic())
+        self.ui.send("mode", mode=self.mode(), teach=self.saved["teach"], way=self.saved["way"], until=f"{datetime.fromtimestamp(time.time() + left):%H:%M}" if left else "")
+
+    def _switch(self, words: str) -> str:
+        """"Switch to Plan". Returns what to say, or "" when it is about something else."""
+        if not (to := instant.mode_in(words)):
+            return ""
+        if to == "turbo":
+            return "Turbo can only be turned on by hand, so a misheard word can't do it. Click the mode in the bar."
+        if to.startswith("teach"):
+            self.saved.set("teach", to == "teach")
+            self._tell_mode()
+            self.lists()
+            return "I'll show you how, and you do the clicking." if to == "teach" else "I'll do the work myself again."
+        if to in ("hands", "alongside"):
+            self.saved.set("teach", False)
+            self.saved.set("way", to)
+            self._tell_mode()
+            self.lists()
+            return "I'll work alongside you now, without your mouse." if to == "alongside" else "I'll use your mouse and keyboard now."
+        if self.saved["teach"]:
+            self.saved.set("teach", False)
+        self.permit("off" if to == "turbo off" else to)
+        return f"I'm in {instant.MODES[self.mode()]} now."
+
+    def _allow(self, entry: dict) -> None:
+        self.saved.set("allowed", [*(a for a in self.saved["allowed"] if a["shown"] != entry["shown"]), entry][-100:])
+        self.lists()
+
+    def _try_key(self, key: str, service: str = "", base: str = "", own: str = "") -> None:
+        """A new key is tried before it is kept. `service`: where the user pasted it in the settings, "" at the first start."""
+        bad = lambda text: self.ui.send("add_bad", service=service, text=text) if service else self.ui.send("key_bad", text=text)
+        if not (key.isascii() and key.isprintable()):
+            bad("That doesn't look like a key. Copy it again.")
+            return
+        _secrets.add(key)
+        model, problem = None, WRONG
+        try:
+            of = service_of(key, service)
+            if of == "custom":
+                base, key = check_address(base), key or NOKEY
+            model = Gemini(key, MODELS["Smart"]) if of == "gemini" else Chat(of, key, own_model=own, base=base)
+            model.check()
+            problem = NOT_SAVED
+            self.keys.add(of, key, base, own)
+        except (ModelError, ValueError) as exc:
+            note(f"The key was not accepted: {exc}")
+            bad(str(exc))
+        except Exception:
+            note("The key could not be checked or saved", trace=True)
+            bad(problem)
+        else:
+            self.services(added=True)
+            if not service:
+                self.ui.send("key_ok")
+        finally:
+            if model:
+                model.close()
+
+    def _connect(self, service: str) -> None:
+        """ChatGPT: the user signs in on OpenAI's own page, in their browser. Ollama and LM Studio: looks for them on this PC."""
+        try:
+            if service == "chatgpt":
+                if self.joining:
+                    self.joining.set()  # an older try that nobody waits for any more
+                mine = self.joining = threading.Event()
+                self.keys.login.sign_in(webbrowser.open, mine)
+            elif service == "lmstudio":
+                server = Chat("lmstudio", NOKEY)
+                try:
+                    server.check()
+                finally:
+                    server.close()
+            else:
+                self._look_local(tell=False)
+                if self.keys.local is None:
+                    raise ModelError("I can't find Ollama on this PC. Install it or open it, then try again.")
+                seeing = [m["name"] for m in self.keys.local if m["sees"]]
+                if not seeing:
+                    raise ModelError(f"Ollama has no model that can see pictures yet. Get one with this command: ollama pull {GOOD}")
+                if self.saved["local_model"] not in seeing:
+                    self.saved.set("local_model", seeing[0])
+            self.keys.connect(service)
+        except ModelError as exc:
+            note(f"{service} was not connected: {exc}")
+            self.ui.send("add_bad", service=service, text=str(exc))
+        except Exception:
+            note(f"{service} could not be connected", trace=True)
+            self.ui.send("add_bad", service=service, text=WRONG)
+        else:
+            self.services(added=True)
+
+    def _look_local(self, tell: bool = True) -> None:
+        was = self.keys.local, self.keys.looked
+        try:
+            self.keys.local = catalog()
+        except ModelError as exc:
+            note(f"Ollama: {exc}")
+            self.keys.local = None
+        self.keys.looked = True
+        if tell and was != (self.keys.local, True):
+            self.services()
+
+    def _test(self, service: str) -> None:
+        """Asks a service whether it would answer. Uses up nothing of a limit, except for one word from ChatGPT."""
+        for k in self.keys.of(service):
+            try:
+                if service == "ollama":  # costs nothing here, so it really answers, and the user sees how quick this PC is
+                    self._look_local(tell=False)
+                    began, model = time.monotonic(), self._member(k)
+                    try:
+                        "".join(model.plan("Say ok.", None, "Answer with one word."))
+                    finally:
+                        model.close()
+                    said = f"answered in {time.monotonic() - began:.1f} s"
+                else:
+                    began = time.monotonic()
+                    self._try_kept(k)
+                    said = f"answered in {time.monotonic() - began:.1f} s" if service == "chatgpt" else "key accepted"
+            except (ModelError, ValueError) as exc:
+                said = str(exc)
+            except Exception:
+                note(f"Error while testing {service}", trace=True)
+                said = WRONG
+            self.keys.tried[k["id"]] = said, time.monotonic()
+        self.services()
+
+    def _member(self, k: dict, model: str = ""):
+        """Who answers for a key. `model`: the one of Google's to use."""
+        key, level = self.keys.secret[k["id"]], self.saved["model"]
+        if k["service"] == "gemini":
+            return Gemini(key, model or MODELS[level])
+        if k["service"] == "chatgpt":
+            from .chatgpt import ChatGPT
+            return ChatGPT(self.keys.login, level)
+        if k["service"] == "ollama":
+            return Ollama(self.saved["local_model"])
+        return Chat(k["service"], key, level, self.saved["or_model"] if k["service"] == "openrouter" else k.get("model", ""), k.get("base", ""))
+
+    def _team(self, job: str) -> Team:
+        """Everyone who does this job, in the user's order, with each of their keys."""
+        made: dict[str, Gemini | Chat] = {}
+
+        def who(job: str) -> list:
+            for service in self.keys.doing(job):
+                for k in self.keys.of(service):
+                    if k["id"] not in made:
+                        made[k["id"]] = self._member(k, HEARING if job == "speech" else "")
+                        made[k["id"]].key_id = k["id"]
+                    yield made[k["id"]]
+
+        members = list(who(job))
+        if not members:
+            what = {"teach": "teach", "speech": "write down speech"}.get(job, "do tasks")
+            raise ModelError(f"No connector is set to {what}. Choose one in Settings, under Connectors.")
+        team = Team(members, [] if job == "speech" else list(who("safety")))
+        team.timed = self.keys.timed
+        return team
+
+    def _count(self, team) -> None:
+        for member in getattr(team, "everyone", ()):
+            self.keys.count(getattr(member, "key_id", ""), member.calls)
+
+    def _asking(self, member) -> None:
+        name = self.keys.label(getattr(member, "key_id", ""))
+        if name != self.who:
+            self.who = name
+            self.ui.send("who", name=name)
+
+    def services(self, added: bool = False) -> None:
+        self.ui.send("services", list=self.keys.shown(), key=bool(self.keys), added=added, fastest=self.keys.can_be_faster())
+
+    # -- what the interface shows
+    def lists(self) -> None:
+        self.ui.send("lists", **self._lists())
+
+    def _lists(self) -> dict:
+        """`quick`: the ones that need no AI."""
+        recent, names = self.saved["recent"], [r["name"] for r in self.saved["routines"]]
+        quick = [t for t in (*names, *recent) if self._foresee(self.saved.routine(t) or t)[0] not in ("", "routine")]
+        return {"routines": self.saved["routines"], "recent": recent, "reminders": [*self.reminders.shown(), *self.plans.shown()], "quick": quick, "learned": len(self.saved["learned"]),
+                "allowed": [a["shown"] for a in self.saved["allowed"]]}
+
+    def _foresee(self, words: str) -> tuple[str, str]:
+        """How a request would be done without the AI, "pc" or "memory", or "answer" with the answer itself. Two empty ones when the AI has to read it."""
+        words = words.strip()
+        if self.saved["teach"] or self.mode() not in ("auto", "turbo") or not words:
+            return "", ""
+        if undo.asked(words):
+            return "pc", f"Take back {undo.about()}"
+        try:
+            if (found := blanks.find(self.saved["routines"], words)) and found[1] and not found[2]:
+                return "routine", blanks.fill(found[0]["task"], found[1])
+            if known := self.memory.find(words):
+                steps = [describe(c := command(s), s.get("on", ["", ""])[1]) for s in known["steps"]]
+                return "memory", ", then ".join([steps[0], *(s[:1].lower() + s[1:] for s in steps[1:3])]) + (f" and {len(steps) - 3} more" if len(steps) > 3 else "")
+            if now := self._instant(words, "this window"):
+                if not now.lines:
+                    return "answer", now.say
+                return "pc", now.say if now.lines[0].startswith("draw") else describe(parse(now.lines[0]))
+            if app := early.only_opens(words, self.controls.known_apps()) if self.saved["early"] else None:
+                return "pc", f"Open {app[0]}"
+        except Exception:  # only a hint
+            note("Error while looking ahead", trace=True)
+        return "", ""
+
+    def _instant(self, words: str, front: str = "") -> instant.Now | None:
+        return instant.read(words, datetime.now(), lambda: front or self._title(), set(self.board.items), self.controls.known_apps)
+
+    @staticmethod
+    def _title() -> str:
+        hwnd = winio.foreground()
+        return "" if winio.is_ours(hwnd) else winio.window_title(hwnd)
+
+    # -- names, so that they are heard right
+    def _expected(self) -> list[str]:
+        """Names in the window in front. It is read while the user speaks, and only what the user lets Sayso see."""
+        hwnd = winio.foreground()
+        hwnd = self.over if winio.is_ours(hwnd) else hwnd
+        title, exe = winio.window_title(hwnd), winio.window_exe(hwnd)
+        if not hwnd or safety.sealed(exe, title) or safety.barred(self.saved["never"], exe, title):
+            return []
+        items = self.agent.items if self.agent and hasattr(self.agent, "items") else self.controls.of(hwnd)
+        url = next((e.get("value") or "" for e in items if e["role"] == "Edit" and safety.ADDRESS_BAR.search(e["name"])), "")
+        if safety.barred(self.saved["never"], exe, title, url) or safety.money(exe, title, url):
+            return []
+        return names.on_screen(title, items)
+
+    def _look_for_names(self) -> None:
+        try:
+            names.known()
+            self.near = self._expected()
+        except Exception:  # only a help
+            note("The names on the screen could not be read", trace=True)
+
+    def _written_down(self, team, wav: bytes) -> str:
+        """The words, with the names in them put right."""
+        if not self.saved["names"]:
+            return team.transcribe(wav)
+        try:
+            apps = [a[0] for a in self.controls.known_apps()]
+        except Exception:
+            apps = []
+        mine = names.split(self.saved["words"])
+        text = team.transcribe(wav, names.hints(mine, self.near, apps))
+        language = getattr(text, "language", "")
+        try:
+            right = names.fix(text, mine, [*self.near, *apps], language in ("", "English"))
+        except Exception:
+            note("The names could not be checked", trace=True)
+            return text
+        if right != text:
+            note(f"names put right: {text} -> {right}")
+        return Heard(right, language)
+
+    def _learn_names(self, old: str, new: str) -> None:
+        """A name the user put right by hand is known from now on."""
+        if not old or not new or not self.saved["names"]:
+            return
+        mine = names.split(self.saved["words"])
+        if more := [n for n in names.corrected(old, new) if n not in mine]:
+            self.saved.set("words", "\n".join([*mine, *more])[:2000])
+            self.ui.send("words", text=self.saved["words"])
+
+    def _another_language(self, text: str) -> str:
+        """The language to warn about: another than English, which the user has not said is fine."""
+        tongue = self.tongue
+        if not text or tongue in ("", "English", *self.saved["trusted"]) or all(map(names.known().plain, re.findall(r"[^\W_]+", text))):
+            return ""  # one English word can sound like any language
+        return tongue
+
+    def _selection(self, hwnd: int) -> None:
+        """Whether text is selected in the window the user came from. It stays on this PC until they press one of the buttons."""
+        text = ""
+        try:
+            title, exe = winio.window_title(hwnd), winio.window_exe(hwnd)
+            if hwnd and not self.busy and not winio.is_ours(hwnd) and not safety.sealed(exe, title) and not safety.barred(self.saved["never"], exe, title):
+                text = " ".join(self.controls.selected_text(hwnd, edits.MOST).split())
+        except Exception:
+            note("The selection could not be read", trace=True)
+        self.ui.send("picked", text=text[:160] if len(text) > 1 else "", language=self.saved["language"])
+        self.controls.apps()  # so that "open ..." is known while they type
+
+    def working(self, text: str) -> None:
+        with self.lock:  # never on top of "listening"
+            if not self.talking:
+                self.ui.send("state", s="working", text=text)
+
+    def result(self, text: str, task: str = "", preview: bool = False, ok: bool = False, how: str = "", back: bool = False) -> None:
+        """`back`: there is something to undo. `ok` only when the task really got somewhere; the face cheers for that and nothing else.
+
+        `how`: "pc" or "memory" when no AI was asked what to do, "learned" when none will be next time, "text" for the selected text."""
+        if self.outcomes is not None:
+            self.outcomes.append((text, ok))
+        self.ui.send("result", text=text, task=task, preview=preview, ok=ok, how=how, undo=back)
+
+    def log(self, kind: str, text: str) -> None:
+        self._log_history()
+        note(f"{kind}: {redact(text)[:200]}")
+        if kind == "skipped":
+            return
+        # A previewed step is approved as shown, so none of it may be cut off.
+        text = " ".join(text.split())[:None if kind == "plan" else 120]
+        if kind == "plan":
+            self.steps.append(text)
+            self.stop.wait(0.8)  # long enough to see where the pointer is
+        elif kind == "blocked":
+            self.ui.send("step", text=text, skipped=True)
+            self.working("Skipped: " + text)
+            self.stop.wait(0.8)
+        else:
+            if kind == "act":
+                self.did.append(text)
+                self.ui.send("step", text=text, skipped=False)
+            self.working(text)
+
+    def _log_history(self) -> None:
+        """Each command with its outcome, as the agent noted it."""
+        if self.agent:
+            new = self.agent.history[self.logged:]
+            self.logged += len(new)
+            for entry in new:
+                note("  " + redact(entry)[:300])
+
+    def point(self, x: int, y: int, label: str, look: str = "click", around: list[int] | None = None) -> None:
+        self.pointed = True
+        self.ui.send("point", x=x, y=y, label=" ".join(label.split())[:80], look=look, around=around)
+
+    def teach(self, text: str) -> None:
+        while self.talking and not self.stop.is_set():  # the next step waits until they have spoken
+            time.sleep(0.05)
+        if not self.pointed:
+            self.ui.send("unpoint")  # this step has no place, so the last one must not stay marked
+        self.pointed = False
+        self.ui.send("teach", text=text)
+
+    def confirm(self, action: str, why: str, entry: dict | None = None, patience: int = 60) -> bool | str:
+        """Called from the task thread. No answer in a minute counts as no. With an `entry` the user can also say "always".
+
+        Raises Interrupted when the user starts to speak: they are not saying no, they want to change something.
+        """
+        if self.stop.is_set():
+            return False
+        if self.away:
+            self.unasked = True
+            return False
+        self.answer = answer = queue.Queue()
+        try:
+            if not (self.agent and self.agent.hold.is_set()):
+                self.working("Waiting for you")
+                self.ui.send("ask", action=action, why=f"I'm asking because {why}.", always=entry["shown"] if entry else "")
+            for _ in range(patience * 10):
+                if self.agent and self.agent.hold.is_set():
+                    raise Interrupted
+                if self.stop.is_set():
+                    return False
+                try:
+                    return answer.get(timeout=0.1)
+                except queue.Empty:
+                    pass
+            self.unasked = True
+            return False
+        finally:
+            self.answer = None
+            self.ui.send("ask_close")
+
+    def pause(self) -> str:
+        """Called from the task thread after the user took the mouse or began to speak."""
+        self._log_history()
+        with self.lock:
+            if not self.talking and self.resume.empty():
+                self.ui.send("state", s="paused")
+        changes: list[str] = []
+        for _ in range(PAUSE_SECONDS * 10):
+            if self.stop.is_set():
+                return ""
+            try:
+                changes.append(self.resume.get(timeout=0.1))
+            except queue.Empty:
+                continue
+            self.working("Going on")
+            time.sleep(0.25)  # the interface is giving the keyboard back
+            changes.append(self._said())
+            if not self.talking:  # still speaking: wait for the rest of it
+                return " ".join(filter(None, changes))
+        raise Stopped("I stopped because the task was paused for 10 minutes.")
+
+    def _said(self) -> str:
+        """Everything said or typed that no task has taken yet."""
+        words = []
+        while not self.resume.empty():
+            words.append(self.resume.get_nowait())
+        return " ".join(filter(None, words))
+
+    # -- reminders
+    def _ring(self, r: dict) -> None:
+        note(f"a reminder rings: {len(r['text'])} characters")
+        self.ui.send("remind", **{k: r[k] for k in ("id", "text", "when", "routine")})
+
+    def _watch_clock(self) -> None:
+        self.shown.wait()
+        while not self.closing:
+            try:
+                self.reminders.tick()
+                self.plans.tick()
+                if not self.busy:
+                    self.watch.tick()
+                if self.turbo and time.monotonic() >= self.turbo:
+                    self.permit("off")
+            except Exception:
+                note("Error in the reminders", trace=True)
+            time.sleep(1)
+
+    # -- learning by watching
+    def _watching(self, task: str) -> bool:
+        words, name = watched.split_name(task)
+        active = bool(self.watched and self.watched.active)
+        kind = watched.asked(words, active)
+        if not active:
+            if kind != "start":
+                return False
+            if self.busy:
+                self.result("I'm still busy with the last task.")
+                return True
+            self.working("Getting ready to watch")
+            self.watched = self.watched or watched.Watched(winio.Controls())
+            self.watched.start(ready=lambda: self.result("I'm watching your clicks. Do it once, then say “done”, or “forget it”.", ok=True))
+        elif kind == "cancel":
+            self.watched.cancel()
+            self.result("Forgotten. Nothing was saved.", ok=True)
+        elif kind == "stop":
+            if steps := self.watched.stop():
+                threading.Thread(target=self._keep_watched, args=(steps, name, self.watched.left_out), daemon=True).start()
+            else:
+                self.result("I saw nothing I could repeat.")
+        else:
+            self.result("I'm still watching. Say “done” or “forget it” first.")
+        return True
+
+    def _keep_watched(self, steps: list[str], name: str, left: int) -> None:
+        self.stop.clear()
+        name, task = name or watched.name_of(steps, [r["name"] for r in self.saved["routines"]]), watched.as_task(steps)
+        more = f". I left out {left} click{'s' * (left != 1)} on things without a name" if left else ""
+        if self.confirm(task, f"this becomes the routine “{name}”{more}", patience=300):
+            self.saved.add_routine(name, task)
+            self.lists()
+            self.result(f"Saved “{name}”. Say its name to run it.", ok=True)
+        else:
+            self.result("I didn't save it.", ok=True)
+
+    # -- plans
+    def _read_window(self, hwnd: int) -> str | None:
+        """The text of a window that is watched, None when it is gone or private."""
+        title, exe = winio.window_title(hwnd), winio.window_exe(hwnd)
+        if not title or safety.sealed(exe, title) or safety.barred(self.saved["never"], exe, title):
+            return None
+        return self.controls.page_text(hwnd, 20000)
+
+    def _known(self, task: str) -> str:
+        """What the user wants kept for good, their own words for things, and the file that carries it to another PC."""
+        setup, self.setup = self.setup, None
+        if setup and re.fullmatch(r"(?:yes[, ]*)?(?:load|add|take) (?:it|them|that)|yes|ok", task.strip(" .!").casefold()):
+            say = about.load(self.saved, setup)
+            self.ui.send("init", key=bool(self.keys), quiet=True, **{**self.saved, **self._lists(), "mode": self.mode()}, can_autostart=settings.installed(),
+                         autostart=settings.installed() and settings.starts_with_windows())
+            return say
+        if about.loads(task):
+            if not (found := about.newest()):
+                return "I found no “Sayso setup” file in your Documents folder. On the other PC, say “save my setup” and copy the file here."
+            self.setup = found[1]
+            return f"“{found[0].name}” holds {about.holds(found[1])}. It only adds, nothing of yours is replaced. Say “load it” to go on."
+        front = winio.foreground()
+        say = about.talk(task, self.saved, winio.window_exe(self.over if winio.is_ours(front) and self.over else front))
+        if say:
+            self.lists()
+        return say
+
+    def _habit(self, task: str) -> str:
+        """Offered once for each thing they do at the same time on many days."""
+        want = task.casefold().strip(" .!?")
+        if self.outcomes is not None or want in self.saved["offered"] or any(want in " ".join(p["steps"]).casefold() for p in self.saved["plans"]):
+            return ""
+        if not (when := self.history.habit(task, datetime.now())):
+            return ""
+        self.saved.set("offered", [*self.saved["offered"], want][-60:])
+        return f"\n\nYou often do this around now. Say “do that {when}” and I'll do it by myself."
+
+    def _extras(self, task: str) -> str:
+        """What is asked about Sayso's own helpers: a watch, a list for later, the practice window."""
+        front = winio.foreground()
+        front = self.over if winio.is_ours(front) else front
+        if re.fullmatch(r"(?:please )?(?:open|show)(?: me)? (?:the )?practice window[.!]?", task.strip(), re.I):
+            self.ui.send("practice")
+            return "The practice window is open. Nothing in it is saved or sent."
+        if say := self.watch.asked(task, front, winio.window_title(front).rpartition(" - ")[2][:40] or "that window"):
+            return say
+        if (todo := away(task)) and (steps := plans.steps_of(todo)):
+            if not self._run_plan({"id": "", "steps": steps, "away": True}):
+                return "I can't start that now. Try again when I'm done with this task."
+            return f"OK, I'll work through {'these ' + str(len(steps)) + ' things' if len(steps) > 1 else 'it'} without your mouse. What needs a yes waits for you."
+        return ""
+
+    def _look_for_update(self) -> None:
+        if not updates.due(self.saved["looked"]):
+            return
+        self.saved.set("looked", date.today().isoformat())
+        if (found := updates.look(NEWS[0])) and not self.busy:
+            self.release = found
+            self.ui.send("news", version=found["version"], notes=found["notes"])
+
+    def _open_apps(self) -> set[str]:
+        from .do_windows import _windows  # here, as that module needs extras.py to be there first
+        return {w.exe.casefold() for w in _windows()}
+
+    def _run_plan(self, plan: dict) -> bool:
+        """Starts a plan, unless something else is going on."""
+        with self.lock:
+            if self.busy or self.outcomes is not None:
+                return False
+            self.outcomes, self.away = [], plan.get("away", False)
+            self.stop.clear()
+        threading.Thread(target=self._plan_steps, args=(plan,), daemon=True).start()
+        return True
+
+    def _plan_steps(self, plan: dict) -> None:
+        """One step after the other. One that fails holds up nobody: what needs its result was planned as a part of it."""
+        self.planner = threading.current_thread()
+        went, failed, steps = [], [], plan["steps"]
+        try:
+            for step in steps:
+                note(f"plan: {redact(step)[:120]}")
+                if m := re.match(r"remind me (?:to |that |about )?(.+)", step, re.I):
+                    self._ring({"id": secrets.token_hex(4), "text": m[1], "when": plans.clock(plans.now()), "routine": ""})
+                    went.append(step)
+                    continue
+                before, self.unasked = len(self.outcomes), False
+                while len(self.outcomes) == before and not self.closing:
+                    if not self.busy:
+                        self.start(step, self.mode())
+                    time.sleep(0.1)
+                    while self.busy and not self.closing:  # its result comes with the end of it
+                        time.sleep(0.1)
+                    if len(self.outcomes) == before:
+                        self.outcomes.append(("Something is missing for that, so I left it out.", False))
+                if self.stop.is_set() or self.closing:
+                    failed.append((step, "you stopped it, so I left the rest too"))
+                    break
+                text, ok = self.outcomes[-1]
+                if self.unasked:
+                    self.plans.hold(step)
+                    failed.append((step, "it needs your yes, so it waits on a card"))
+                else:
+                    went.append(step) if ok else failed.append((step, text))
+        except Exception:
+            note("Error in a plan", trace=True)
+            failed.append((steps[min(len(went) + len(failed), len(steps) - 1)], WRONG))
+        finally:
+            last = self.outcomes[-1][0] if self.outcomes else ""
+            self.outcomes, self.away = None, False
+        if failed:
+            text = ("Done: " + plans.in_a_row(went) + ".\n" if went else "") + "\n".join(f"Didn't work: {step}. {why}" for step, why in failed)
+        else:
+            text = last if len(steps) == 1 and last else "All done: " + plans.in_a_row(went) + "."
+        self.plans.happened(text)
+        if len(steps) > 1 or failed:
+            self.result(text, ok=not failed)
+
+    # -- the check-up
+    def _checkup(self) -> None:
+        """Tries every part for real, so that a problem has a name and a place."""
+        def row(id: str, name: str, state: str, text: str) -> None:
+            if state != "run":
+                note(f"check-up, {name}: {state}, {text}")
+            self.ui.send("check", id=id, name=name, state=state, text=text)
+
+        def attempt(id: str, name: str, what) -> None:
+            row(id, name, "run", "")
+            try:
+                row(id, name, "ok", what())
+            except (ModelError, ValueError) as exc:
+                row(id, name, "bad", str(exc))
+            except OSError:
+                row(id, name, "bad", NO_MIC if id == "mic" else WRONG)
+            except Exception:
+                note(f"Error in the check-up of {name}", trace=True)
+                row(id, name, "bad", WRONG)
+
+        for k in list(self.saved["keys"]):
+            attempt(k["id"], self.keys.label(k["id"]), lambda: self._try_kept(k) or "Works")
+        if not self.keys:
+            row("keys", "Connectors", "bad", "Nothing is connected yet. Add something under Connectors.")
+        attempt("apps", "Start menu", lambda: f"{len(self.controls.apps())} apps found")
+        attempt("mic", "Microphone", self._try_microphone)
+        self.ui.send("checked")
+
+    def _try_kept(self, k: dict) -> None:
+        model = self._member(k)
+        try:
+            model.check()
+        finally:
+            model.close()
+
+    def _try_microphone(self) -> str:
+        with self.lock:
+            if self.busy:
+                raise ValueError("I'm busy with a task. Check again when it's done.")
+            self.busy = True
+            self.checking.set()
+        self.ui.send("check", id="mic", name="Microphone", state="run", text="Say something now")
+        mic, sound = voice.Microphone(self.saved["mic"]), b""
+        try:
+            mic.start()
+            end = time.monotonic() + CHECK_SECONDS
+            while time.monotonic() < end and self.checking.is_set() and not self.closing:
+                time.sleep(0.05)
+                piece = mic.read()
+                sound += piece
+                self.ui.send("check_level", v=min(1.0, voice.loudness(piece) / 6000))
+            sound += mic.stop()
+        finally:
+            with self.lock:
+                self.busy = False
+            done = self.checking.is_set()
+            self.checking.clear()
+        if not done:
+            raise ValueError("Stopped, because a task began.")
+        loudest = max((voice.loudness(sound[i:i + 3200]) for i in range(0, len(sound), 3200)), default=0)
+        if loudest < voice.SILENT:
+            raise ValueError(CHOSEN_SILENT.format(mic.name) if mic.name and mic.name == self.saved["mic"] else NO_SOUND)
+        self.ui.send("check", id="mic", name="Microphone", state="run", text="Writing it down")
+        team = self._team("speech")
+        try:
+            said = team.transcribe(voice.to_wav(sound))
+        finally:
+            self._count(team)
+            team.close()
+        return f"{mic.name}: I heard “{said[:80]}”" if said else f"{mic.name} sends sound, but I heard no words. Speak up, or come closer."
+
+    # -- tasks
+    def _named(self, find, words: str) -> tuple[str, str] | None:
+        """An app that may be opened without asking a model, found by early.py."""
+        try:
+            app = find(words, self.controls.apps()) if self.saved["early"] else None
+            if app and safety.check(Command("open", text=app[0]), None, None, "", never=self.saved["never"])[0] == safety.ALLOW:
+                return app
+        except Exception:  # only a shortcut: the usual way still works
+            note("Error while looking for the app that was named", trace=True)
+        return None
+
+    def _open_early(self, words: str) -> None:
+        """The app a sentence starts with opens at the first pause. Everything else waits until the user has finished."""
+        if self.opened or self.agent or self.saved["teach"] or self.mode() not in ("auto", "turbo"):
+            return
+        if app := self._named(early.app_to_open, words):
+            self.opened = app[0]
+            note(f"opened while the user was speaking: {app[0]}")
+            winio.launch_app(app[1])
+
+    def _filled(self, task: str, values: dict | None) -> str | None:
+        """What to do: the routine behind these words, with its blanks filled. None: some are missing, and the window asks for them."""
+        found = blanks.find(self.saved["routines"], task)
+        if not found and blanks.names(task):
+            found = {"name": task, "task": task}, {}, blanks.names(task)  # typed with blanks, to try it before saving it
+        if not found:
+            return task
+        routine, known, missing = found
+        known = {**known, **{k: v for k, v in (values or {}).items() if k in missing and v.strip()}}
+        if missing := [name for name in missing if name not in known]:
+            self.ui.send("state", s="ready")
+            self.ui.send("blanks", task=task, names=missing)
+            return None
+        self.filled = task, blanks.fill(routine["task"], known), any(safety.secret_name(n) for n in known)
+        return self.filled[1]
+
+    def start(self, task: str, mode: str, follow: bool = False, fresh: bool = False, values: dict | None = None) -> None:
+        if self.outcomes is not None and threading.current_thread() is not self.planner:
+            self.ui.send("result", text="I'm working through a plan. Stop it first, or wait until it's done.", task="", preview=False, ok=False, how="", undo=False)
+            return
+        if self._watching(task):
+            return
+        if not self.busy and (say := self._switch(task)):
+            self.result(say, ok=True)
+            return
+        if CLIPS.on and (copied := instant.copied(task)):  # shown to the user, and kept out of the past tasks and of what the AI gets
+            self.result(copied, ok=True)
+            return
+        if not self.busy and not follow and self.outcomes is None and (say := self._known(task)):
+            self.result(say, ok=True)
+            return
+        if not self.busy and not follow and self.outcomes is None and (say := self.plans.talk(task, self.last)):
+            self.result(say, ok=True)
+            return
+        if not self.busy and not follow and self.outcomes is None and (say := self._extras(task)):
+            self.result(say, ok=True)
+            return
+        if mode == "turbo" and self.mode() != "turbo":
+            mode = self.mode()  # it ran out a moment ago
+        if self.last and AGAIN.fullmatch(task.strip(" .!")):
+            task = self.last
+        if (follow or fresh) and self.filled[0] == task:
+            steps = self.filled[1]  # the same as in the preview, blanks included
+        elif (steps := self._filled(task, values)) is None:
+            self.opened = ""  # the user may cancel, and then it says nothing about the next task
+            return
+        if self.checking.is_set():  # a task comes before the check-up of the microphone
+            self.checking.clear()
+            while self.busy:
+                time.sleep(0.02)
+        with self.lock:
+            if self.busy:
+                note("A task was not started: still busy with the last one.")
+                return
+            self.busy = True
+            self.stop.clear()
+            self.steps, self.did, self.logged, self.unshown, self.who = [], [], 0, None, ""
+            self.unsure = False
+            self._said()  # left over from before
+        if not edits.job_of(task) and not undo.asked(task) and self.outcomes is None:  # next time something else is selected
+            self.last = task
+            self.saved.remember(task)
+            self.lists()
+        threading.Thread(target=self._work, args=(task, mode, follow, fresh, steps), daemon=True).start()
+
+    def before(self) -> str:
+        self.past = [p for p in self.past if time.monotonic() - p[0] < REMEMBER_SECONDS][-4:]
+        return "\n".join(p[1] for p in self.past)
+
+    def _alone(self, agent: Agent, steps: str, opened: str) -> str:
+        """What needs no model at all. "" for everything else."""
+        if said := self._pointed(agent, steps) or self._direct(agent, steps):
+            return said
+        if self.memory.find(steps):
+            return ""  # the user has shown how they want it
+        if now := self._instant(steps):
+            return agent.at_once(steps, now.lines, now.say)
+        app = self._named(early.only_opens, steps)
+        if app and app[0] == opened:
+            agent.ok = True
+            return f"I opened {opened}."
+        if app:
+            return agent.open_only(steps, app[0])
+        if not opened and (first := instant.lead(steps, datetime.now(), self._title, set(self.board.items), self.controls.known_apps)):
+            said = agent.at_once(steps, first[0].lines, first[0].say or "Done.")
+            if agent.refused:
+                return said
+            agent.ok = False
+            if agent.did:
+                agent.history.append(f"(the first part of the task is done, what is left: {first[1][:200]})")
+        return ""
+
+    def _direct(self, agent: Agent, steps: str) -> str:
+        """A click on what the user names, and text they give word by word."""
+        want, text = direct.click(steps), direct.typed(steps)
+
+        def there() -> list[str]:
+            if agent.private:
+                return []
+            if want and (hit := direct.find(want[0], agent.items, agent.screen))[0]:
+                n = hit[0]
+                agent.named = agent.ident(agent.items[n - 1]) if hit[1] else None
+                return [f"click #{n}{want[1]}"]
+            if text and agent.focused and (agent.focused["role"] in ("Edit", "ComboBox") or agent.focused["role"] == "Document" and agent.exe in safety._WRITING) and not agent.focused["password"]:
+                agent.named = ("type",)
+                return [f"type {instant._quoted(text[0])}", *["press enter"] * text[1]]
+            return []
+        if not want and not text:
+            return ""
+        said = agent.at_once(steps, there, f"Clicked “{want[0]}”." if want else "Typed and sent." if text[1] else "Typed.")
+        agent.named = None  # what a model does from here on is its own idea
+        if agent.did or agent.refused:
+            return said
+        agent.ok = False
+        return ""
+
+    def _pointed(self, agent: Agent, steps: str) -> str:
+        """Clicks by number, and on what the mouse points at."""
+        on, self.numbers = self.numbers, []
+        if on:
+            self.ui.send("numbers", list=[])
+        if want := pointed.wants(steps):
+            agent.ok = True
+            if want == "hide":
+                return "The numbers are gone."
+            agent.look()
+            if agent.private:
+                agent.ok = False
+                return "I leave that window alone, so it gets no numbers."
+            self.numbers = pointed.numbered(agent.items, agent.screen)
+            self.ui.send("numbers", list=[[n, e["x"], e["y"]] for n, e in enumerate(self.numbers, 1)])
+            agent.ok = bool(self.numbers)
+            return "Say a number, like 7 or “double-click 7”." if self.numbers else "I can't find any buttons in this window."
+        n, how = pointed.number(steps) if on else (0, "")
+        if n:
+            if n > len(on):
+                return f"The numbers only go up to {len(on)}. Say “show numbers” to see them again."
+            gone = lambda: [f"click #{k}{how}"] if (k := pointed.again(on[n - 1], agent.items)) else []
+            said = agent.at_once(steps, gone, "")
+            return said if agent.did or agent.refused else "That one has moved or gone. Say “show numbers” again."
+        if agent.pointing and (how := pointed.this(steps)) is not None:
+            def here() -> list[str]:
+                (x, y), (left, top, right, bottom) = agent.pointing, agent.screen
+                return [f"click {(x - left) * 1000 // (right - left)} {(y - top) * 1000 // (bottom - top)}{how}"] if left <= x < right and top <= y < bottom else []
+            return agent.at_once(steps, here, "")
+        return ""
+
+    def _undo(self, mode: str) -> tuple[str, bool]:
+        """Takes back the last task, and whether that went well."""
+        if mode == "always" and not self.confirm(f"Take back the last task: {undo.about()}", "you want to be asked every time"):
+            return "I took nothing back.", False
+        self.working("Taking it back")
+        text = undo.take_back()
+        return text, text.startswith("Taken back")
+
+    def _edit(self, agent: Agent, steps: str) -> str:
+        """A request about the selected text needs that text only, no screenshot."""
+        if not (job := edits.job_of(steps)):
+            return ""
+        what, language = job
+        if language and language != self.saved["language"]:
+            self.saved.set("language", language)  # what the Translate button offers from now on
+        return agent.edit(what, language)
+
+    def _work(self, task: str, mode: str, follow: bool = False, fresh: bool = False, steps: str = "") -> None:
+        """Asks as little as possible: first what the PC can do alone, then what is known already, then the model.
+
+        `fresh`: the way it is known is not what the user wants, so it is forgotten and planned again."""
+        time.sleep(0.25)  # the interface is giving the keyboard back to the user's app
+        previewed, agent, ok, how = False, None, False, ""
+        back = False  # whether this task can be undone
+        acts = mode not in ("plan", "teach")
+        opened, self.opened = self.opened, ""
+        steps = study(task) or steps or self.saved.routine(task) or task
+        try:
+            note(f"task ({mode}): {steps}")
+            self.agent = agent = Agent(
+                None, self.controls, act=acts, stop=self.stop, log=self.log, confirm=self.confirm,
+                point=self.point, move_away=lambda x: self.ui.send("away", x=x), pause=self.pause,
+                teach=self.teach, before=self.before(),
+                standing=about.told(self.saved), never=self.saved["never"], board=self.board, reminders=self.reminders,
+                ask={"always": "always", "turbo": "never"}.get(mode, "auto"), allowed=self.saved["allowed"], allow=self._allow,
+                follow=self.plan if follow and self.plan and self.plan.task == steps else None)
+            agent.app_notes, agent.plans = self.saved["app_notes"], self.plans
+            agent.ui = self.ui
+            spot, self.spot = self.spot, None
+            if spot and time.monotonic() - spot[1] < 60 and pointed.about(steps) | (pointed.this(steps) is not None):
+                agent.pointing = spot[0]
+            if acts and (self.away or self.saved["way"] == "alongside"):
+                front = winio.foreground()
+                agent.hands = agent.along = Quiet(self.stop, self.controls, self.over if winio.is_ours(front) and self.over else front)
+            self._calm(agent)  # it may have been switched off a moment ago
+            self.plan = None
+            alone, text = acts and not follow, ""
+            if acts and undo.asked(steps):
+                text, agent.ok = self._undo(mode)
+                how, alone = "pc", False
+            else:
+                undo.begin()
+            if text:
+                pass
+            elif fresh:
+                self.memory.forget(steps)
+            elif alone and (text := self._alone(agent, steps, opened)):
+                how = "pc"
+            elif not acts and not follow and (now := self._instant(steps)) and now.say and not now.lines:
+                text, agent.ok, how = now.say, True, "pc"  # an answer is no lesson
+            if not text:
+                self.model = agent.model = self._team("teach" if mode == "teach" else "tasks")
+                self.model.asking = self._asking
+                note(f"asking {self.model.model}")
+                if opened:
+                    agent.history.append(f'open "{opened}" (done while the user was still speaking)')
+                if alone and (text := self._edit(agent, steps)):
+                    how = "text"
+                elif alone and not opened and (known := self.memory.find(steps)):
+                    if text := agent.recall(steps, known):
+                        how = "memory"
+                    if not agent.ok:
+                        self.memory.forget(steps)  # it no longer works like that; the next good run is kept instead
+            text = text or (agent.lesson(steps) if mode == "teach" else agent.run(steps))
+            if self.steps:
+                previewed, self.plan = True, agent.plan
+                self.plan.words = self.steps
+                text = "I'd start like this. Nothing was touched.\n" + "\n".join(self.steps)
+            said = getattr(agent, "ok", None)
+            ok = previewed or (not text.startswith(GAVE_UP) if said is None else bool(said))
+            ok = ok and not agent.refused and not self.stop.is_set()
+            if ok and alone and not how and not opened and self.memory.learn(steps, text, agent):
+                how = "learned"
+        except (Stopped, ModelError, winio.Blocked) as exc:
+            text, how = str(exc), ""
+            note(f"stopped: {text}")
+        except Exception:
+            text = WRONG
+            if not self.stop.is_set():  # stopping closes the connection under a reply, which is no fault
+                note("Error during the task", trace=True)
+        finally:
+            back = undo.end([d[0].verb for d in getattr(agent, "did", [])])
+            if self.model:
+                self.model.close()
+                self._count(self.model)
+        self._log_history()
+        note(f"task ended{' (stopped)' if self.stop.is_set() else ''}, "
+             f"{getattr(self.model, 'calls', 0)} requests")
+        if agent and not previewed:
+            did = "; ".join(agent.history[-8:])
+            self.past.append((time.monotonic(), f"Task: {agent.wanted(steps)}\nDone: {did or 'nothing'}\nSaid: {text}"))
+        if agent and agent.refused:
+            text += "\n\nI skipped:\n" + "\n".join(agent.refused)
+        if agent and not previewed and not self.stop.is_set() and not edits.job_of(steps) and not (
+                self.filled[2] and self.filled[1] == steps):  # selected text and secrets stay out of it
+            self.history.add(steps, text, self.did, ok, how)
+            if ok and steps == task:
+                text += self._habit(task)
+        with self.lock:
+            self.agent = self.model = None
+            self.ui.send("unpoint", look="" if previewed or self.stop.is_set() else "done" if ok else "stuck")
+            if self.talking:  # the thread that is listening ends the task and shows this
+                self.unshown = None if self.stop.is_set() else (text, task, previewed, ok, how, back)
+                return
+            self.busy = False
+            if self.stop.is_set():
+                self.ui.send("state", s="ready")
+                if back and not self.closing:
+                    self.result("Stopped. Some things were changed already.", back=True)
+                return
+            if how == "learned":
+                self.lists()
+            self.result(text, task, previewed, ok, how, back)
+            if more := self._said():
+                self.ui.send("task", text=more)  # said just as the task ended, so it is the next one
+
+    def halt(self) -> None:
+        self.stop.set()
+        model = self.model
+        if model:
+            model.close()  # ends a reply that is still arriving
+
+    # -- voice and keys
+    def _watch_keys(self) -> None:
+        """Esc twice stops; the talk key held, or the microphone button, records."""
+        while not self.closing:
+            time.sleep(0.02)
+            try:
+                self._keys()
+            except Exception:  # this thread must live on, or the keys stop working
+                note("Error while watching the keys", trace=True)
+                time.sleep(1)
+
+    _typed_out = False  # not again until the key has been let go
+
+    def _esc_twice(self) -> None:
+        agent = self.agent
+        esc = winio.key_down("esc") and not (agent and agent.hands.pressing_esc)
+        if esc and not self._esc_was:
+            now = time.monotonic()
+            if now - self._last_esc < 1:
+                note("Esc twice: stop")
+                self.halt()
+            self._last_esc = now
+        self._esc_was = esc
+
+    def _keys(self) -> None:
+        self._esc_twice()
+        key, button = winio.key_down(self.saved["talk_key"]), self.mic.is_set()
+        self.mic.clear()
+        if not key:
+            self._release = False
+        if ((key and not self._release) or button) and self.keys and not self.answer and (self.agent or not self.busy):
+            self._listen(held=not button)
+        self._dictate()
+
+    def _dictate(self) -> None:
+        """A second key writes what is said into the text box they are in. No task, and no AI but the one that writes down speech."""
+        name = self.saved["dictate_key"]
+        if name in ("off", self.saved["talk_key"]) or not winio.key_down(name):
+            self._typed_out = False
+            return
+        hwnd = winio.foreground()
+        if self._typed_out or not self.keys or self.answer or winio.is_ours(hwnd):
+            return
+        with self.lock:
+            if self.busy or self.agent:
+                return
+            self.busy = self.talking = self.dictating = self._typed_out = True
+            self.stop.clear()
+        said, problem = "", WRONG
+        try:
+            if safety.sealed(winio.window_exe(hwnd), winio.window_title(hwnd)):
+                problem = "I don't type into password managers."
+            else:
+                said, problem = self._record(True)
+                if said and not self.stop.is_set():
+                    if winio.foreground() != hwnd:
+                        said, problem = "", f"You went to another window, so I typed nothing. You said: {said}"
+                    else:
+                        near = self.dictated[0] == hwnd and time.monotonic() - self.dictated[1] < 60
+                        winio.Hands(self.stop).type(" " * near + " ".join(said.split()))
+                        self.dictated, problem = (hwnd, time.monotonic()), ""
+        except OSError:
+            problem = NO_MIC
+        except Exception:
+            note("Error while dictating", trace=True)
+        finally:
+            with self.lock:
+                self.busy = self.talking = self.dictating = False
+                self._said()
+            self._release = False
+            self.ui.send("state", s="ready")
+            if problem and not self.stop.is_set():
+                self.result(problem)
+
+    def _listen(self, held: bool) -> None:
+        """One go at speaking. It always ends in _heard, so nothing is left waiting for it."""
+        with self.lock:
+            agent = self.agent
+            if agent:
+                agent.hold.set()
+            elif self.busy:
+                return  # a task is just starting
+            else:
+                self.busy = True
+                self.stop.clear()
+            self.talking = True
+        self.spot = winio.Hands(self.stop).cursor(), time.monotonic()
+        said, problem = "", WRONG
+        try:
+            said, problem = self._record(held)
+        except OSError:
+            self._release = True  # not again until the key has been let go
+            note("The microphone failed", trace=True)
+            problem = NO_MIC
+        except Exception:
+            self._release = True
+            note("Error while listening", trace=True)
+        finally:
+            self._heard(agent, said, problem)
+
+    def _record(self, held: bool) -> tuple[str, str]:
+        """Records until the key is let go or the button is pressed again. Words appear at each pause.
+
+        Returns the words, or what to tell the user when there are none. Both empty means cancelled.
+        """
+        key = self.saved["dictate_key" if self.dictating else "talk_key"]
+        mic, phrases, words = voice.Microphone(self.saved["mic"]), voice.Phrases(), []
+        mic.start()
+        self.near, self.tongue = [], ""
+        if self.saved["names"]:
+            threading.Thread(target=self._look_for_names, daemon=True).start()
+        began, loudest = time.monotonic(), 0.0
+        patience = float("inf") if self.saved["quiet_after"] == "never" else float(self.saved["quiet_after"])
+        hearing, pool, jobs, dropped = None, ThreadPoolExecutor(1), [], threading.Event()
+
+        def write(sound: bytes) -> None:
+            nonlocal hearing
+            # Made here: building it takes a moment, which must not count as time the key was held.
+            hearing = hearing or self._team("speech")
+            text = self._written_down(hearing, voice.to_wav(sound))
+            if text and not dropped.is_set():
+                self.tongue = getattr(text, "language", "") or self.tongue
+                words.append(text)
+                self.ui.send("heard", text=" ".join(words))
+                if not self.dictating:
+                    self._open_early(" ".join(words))
+
+        try:
+            try:
+                self.ui.send("state", s="listening")
+                while not self.closing and not self.stop.is_set():
+                    time.sleep(0.05)
+                    self._esc_twice()
+                    sound = mic.read()
+                    loudest = max(loudest, voice.loudness(sound))
+                    phrase = phrases.feed(sound)
+                    if phrase:
+                        jobs.append(pool.submit(write, phrase))
+                    self.ui.send("level", v=min(1.0, phrases.level / 6000))
+                    if (self.mic.is_set() or (not held and phrases.silence >= patience) or (held and not winio.key_down(key))
+                            or time.monotonic() - began > 90):
+                        break
+                lasted = time.monotonic() - began
+                self._release = held and winio.key_down(key)  # it ended some other way
+            finally:
+                self.mic.clear()
+                tail = mic.stop()
+            loudest = max(loudest, voice.loudness(tail))
+            problem = "I didn't hear anything. Try again."
+            if lasted < 0.4:
+                problem = ("Hold the key while you speak, then let go." if held else
+                           "That was too short. Press the microphone, speak, then press Stop.")
+            else:
+                note(f"microphone: {mic.name}, loudest {loudest:.0f}")
+                if lasted >= 1 and loudest < voice.SILENT:
+                    problem = CHOSEN_SILENT.format(mic.name) if mic.name and mic.name == self.saved["mic"] else NO_SOUND
+                    note("The microphone sent no sound")
+                if not self.stop.is_set():
+                    for sound in (phrases.feed(tail), phrases.rest()):
+                        if sound:
+                            jobs.append(pool.submit(write, sound))
+            if not self.stop.is_set() and not all(job.done() for job in jobs):
+                self.ui.send("state", s="working", text="Transcribing…")
+            # Writing down can take a while, and Esc twice or Stop must still work.
+            while not all(job.done() for job in jobs):
+                time.sleep(0.05)
+                self._esc_twice()
+                if self.mic.is_set() or self.stop.is_set():
+                    self.mic.clear()
+                    return "", ""
+            for job in jobs:
+                try:
+                    job.result()
+                except ModelError as exc:
+                    note(f"Speech was not written down: {exc}")
+                    return "", str(exc)  # half a sentence can mean something else
+                except Exception:
+                    note("Speech was not written down", trace=True)
+                    return "", NOT_WRITTEN
+            return " ".join(words), problem
+        finally:
+            dropped.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            if hearing:
+                hearing.close()
+                self._count(hearing)
+
+    def _heard(self, agent: Agent | None, said: str, problem: str) -> None:
+        if said:
+            note(f"heard: {said}")
+        with self.lock:
+            self.talking = False
+            if agent and self.agent is agent:  # the task is still going
+                if self.stop.is_set():
+                    return
+                if said and (tongue := self._another_language(said)):
+                    self.unsure = True
+                    self.ui.send("check_words", text=said, language=tongue, during=True)
+                elif said:
+                    self.ui.send("spoken", text=said)
+                    self.resume.put(said)
+                    self.working("Going on")
+                else:
+                    self.ui.send("state", s="paused", text=problem)
+                return
+            self.busy = False
+            unshown, self.unshown = self.unshown, None
+            said = " ".join(filter(None, (self._said(), said)))
+            if self.stop.is_set():
+                self.ui.send("state", s="ready")
+            elif said and (tongue := self._another_language(said)):
+                self.ui.send("check_words", text=said, language=tongue, during=False)
+            elif said:
+                self.ui.send("spoken", text=said)
+                self.ui.send("task", text=said)  # the interface starts it with the current settings
+            elif unshown:
+                self.result(*unshown)
+            elif problem:
+                self.result(problem)
+            else:
+                self.ui.send("state", s="ready")
+
+
+def main() -> None:
+    try:
+        try:
+            open_log(settings.FOLDER)
+        except OSError:
+            pass  # no log is no reason not to start
+        note("Sayso started")
+        App().run()
+    except Exception:
+        opening.step(4)
+        # There is no console to print to, so the trace goes to a file and the user gets told.
+        note("Sayso had to close", trace=True)
+        report = settings.FOLDER / "crash.txt"
+        try:
+            settings.FOLDER.mkdir(parents=True, exist_ok=True)
+            report.write_text(scrub(traceback.format_exc()), encoding="utf-8")
+        except OSError:
+            pass
+        ctypes.windll.user32.MessageBoxW(
+            0, f"Sayso had to close. Open it again from the Start menu.\n\nDetails are saved in {report}",
+            "Sayso", 0x10)
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

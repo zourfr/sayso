@@ -1,0 +1,124 @@
+# Changelog
+
+Newest first.
+
+## 1.0.0
+
+Quicker and more reliable:
+
+- "Click Send" and "type "on my way" and send it" work without AI. When a name fits more than one thing, the AI decides.
+- In a longer sentence, the clear first parts start at once and the AI does the rest.
+- The AI no longer clicks the same button twice when the first click already worked.
+- Greetings, sums and other short answers are instant in every mode.
+- More phrases work without AI: "volume to 15.69%", "minimize all tabs", "search in TikTok ...".
+
+New:
+
+- "Hey Sayso" (off by default). Windows listens for the two words on your PC.
+- Makes Word, Excel and PowerPoint files, and reads them without opening them.
+- Tidies a folder, zips and unzips, renames many files, changes pictures, and finds big files and duplicates.
+- "Remember that ...", "what do you know about me?" and "forget ...".
+- "When I say work time, ..." gives your own words a meaning.
+- Offers to plan what you often do at the same time.
+- "Why is my PC slow?" and closing an app completely, also one that is only beside the clock.
+- "Read this aloud."
+- Short answers about people and things without opening a browser.
+- "Save my setup" and "load my setup" for another PC, without your keys.
+- "What can I say?" with examples for the app in front.
+
+## 0.9.0
+
+- Ten cursor looks, so you can see what Sayso is doing.
+- Ways of working: Hands-on, Alongside and Show me.
+- Plan is now called Rehearse.
+- Notes for each app and site.
+- Click by number, and "click this".
+- A dictation key that types into any text box.
+- Fixed the Spotify play button.
+- Plans in plain words: times, repeats, events and several steps. Change, skip or cancel them by talking. A heads-up before
+  they start, a card for missed ones, and "What did I miss?"
+- "While I'm away" lists.
+- "Tell me when" a page changes.
+- Drawing on the screen and in Paint.
+- Learn from a page.
+- "Watch me do this" turns what you do into a routine.
+- Clipboard history (off by default), find my file, window layouts and focus time.
+- "Quiz me" and "explain this simply".
+- New connectors: OpenAI, Claude, DeepSeek, LM Studio and your own address. Speech through your own server.
+- A notice when a new version is out.
+- A practice window, and a benchmark for developers.
+- Not there yet: videos without a visible transcript, before-and-after pictures, a wake word and a phone remote.
+
+## 0.8.9
+
+- A `.msi` installer for your account only. It updates, repairs and downgrades.
+
+## 0.8.8
+
+- Changed how the setup file is packed, because some virus scanners flagged it.
+
+## 0.8.7
+
+- A new, separate setup and uninstall program, for the same reason.
+
+## 0.8.6
+
+- Much less memory and processor use.
+- Finds open apps by part of their name.
+- Better handling when OpenRouter's free models are full.
+
+## 0.8.5
+
+- Names and brands are corrected on your PC.
+- Shows what it heard first for other languages.
+- Shut down, restart, hibernate and sign out always ask.
+- Listening ends after a second of silence.
+- An opening screen.
+
+## 0.8.2
+
+- "Busy" now says who is busy and why.
+
+## 0.8.1
+
+- What you say during a task now counts properly.
+- No more sending or editing the same text again and again.
+
+## 0.8
+
+- Undo for whole tasks, without AI.
+- Share routines as text.
+
+## 0.7.1
+
+- "AI keys" is now "Connectors".
+- ChatGPT Subscription and Ollama.
+
+## 0.7
+
+- Four permission modes, and Teach me as its own switch.
+- Turbo, on by hand only, for one hour.
+- "Always allow" for some harmless steps.
+- Routines with blanks, past tasks and settings in tabs.
+
+## 0.6
+
+- Many requests are done without AI.
+- Sayso remembers how a task was done.
+- Change selected text.
+
+## 0.5
+
+- Opens an app while you are still speaking.
+- Reminders, weather and money rates.
+- Reading pages and PDFs.
+
+## 0.4
+
+- Several keys for each service, with jobs and an order.
+
+## 0.3
+
+- OpenRouter and Groq.
+- A never-touch list.
+- Better microphone choice.

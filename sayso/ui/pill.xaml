@@ -1,0 +1,364 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sayso" Width="600" Height="680" WindowStyle="None" AllowsTransparency="True" Background="{x:Null}"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" ShowActivated="False" UseLayoutRounding="True" FocusVisualStyle="{x:Null}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" TextOptions.TextFormattingMode="Ideal">
+  <Window.Resources>
+    {STYLES}
+  </Window.Resources>
+  <StackPanel x:Name="Stack" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,14,0,0" RenderTransformOrigin="0.5,0">
+    <StackPanel.RenderTransform><TransformGroup><ScaleTransform x:Name="StackScale"/><TranslateTransform x:Name="StackMove"/></TransformGroup></StackPanel.RenderTransform>
+
+    <!-- The pill -->
+    <Grid x:Name="Pill" Width="500" Height="60" HorizontalAlignment="Center">
+      <Border CornerRadius="30" Background="#FF23487F" CacheMode="BitmapCache"><!-- or its shadow is drawn anew for every movement above it -->
+        <Border.Effect><DropShadowEffect BlurRadius="26" ShadowDepth="7" Direction="270" Opacity="0.34" Color="#071A38"/></Border.Effect>
+      </Border>
+      <Border CornerRadius="30" Background="{StaticResource Glass}" BorderBrush="{StaticResource GlassEdge}" BorderThickness="1"/>
+      <!-- Turbo: nobody may miss it -->
+      <Border x:Name="Hot" CornerRadius="30" Background="{StaticResource HotGlass}" BorderBrush="{StaticResource GlassEdge}" BorderThickness="1" Opacity="0" IsHitTestVisible="False"/>
+      <Grid Margin="8,0,10,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid x:Name="Grip" Width="52" Height="52" Cursor="SizeAll" Background="#01000000" ToolTip="Drag to move">
+          <Viewbox Width="48" Height="48" RenderTransformOrigin="0.5,0.5">
+            <Viewbox.RenderTransform><TranslateTransform x:Name="Bob"/></Viewbox.RenderTransform>
+            {MASCOT:P}
+          </Viewbox>
+        </Grid>
+
+        <!-- Typing -->
+        <Grid x:Name="Compose" Grid.Column="1" Margin="10,0,6,0">
+          <TextBlock x:Name="Hint" Text="What should I do?" Foreground="#D3E3F8" FontSize="17" VerticalAlignment="Center" Margin="3,0,0,1" IsHitTestVisible="False"/>
+          <TextBox x:Name="Task" FontSize="17" Foreground="White" CaretBrush="#FFD27A" SelectionBrush="#FFD27A" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center" MaxLength="2000" AutomationProperties.Name="What should I do?"/>
+        </Grid>
+        <!-- Working -->
+        <Grid x:Name="Status" Grid.Column="1" Margin="12,0,8,1" Visibility="Collapsed" Background="#01000000">
+          <StackPanel VerticalAlignment="Center">
+            <Grid>
+              <!-- What it said before, on its way out -->
+              <TextBlock x:Name="Did" FontSize="17" Foreground="White" TextTrimming="CharacterEllipsis" Visibility="Hidden"/>
+              <TextBlock x:Name="Doing" FontSize="17" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+            </Grid>
+            <TextBlock x:Name="Who" FontSize="12" Foreground="#D3E3F8" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+          </StackPanel>
+        </Grid>
+        <!-- Listening -->
+        <Grid x:Name="Listen" Grid.Column="1" Visibility="Collapsed" Margin="10,0,4,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Canvas x:Name="Bars" Width="153" Height="30" VerticalAlignment="Center"/>
+          <!-- Long sentences keep their newest words in view -->
+          <Border x:Name="HeardClip" Grid.Column="1" ClipToBounds="True" Margin="10,0,0,0"><Canvas VerticalAlignment="Center" Height="24"><TextBlock x:Name="Heard" Canvas.Right="0" FontSize="17" Foreground="White"/></Canvas></Border>
+        </Grid>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="Mode" AutomationProperties.LiveSetting="Assertive" Style="{StaticResource Chip}" Margin="0,0,4,0"/>
+          <Button x:Name="Gear" Style="{StaticResource Icon}" Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings"/>
+          <Button x:Name="Mic" Style="{StaticResource Icon}" Content="&#xE720;" ToolTip="Speak" AutomationProperties.Name="Speak"/>
+          <Button x:Name="More" Style="{StaticResource Icon}" Width="32" Height="32" Visibility="Collapsed" AutomationProperties.Name="Show the steps">
+            <Path Data="M1,1 L6,6 L11,1" Stroke="#E8F1FF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="12" Height="7" RenderTransformOrigin="0.5,0.5">
+              <Path.RenderTransform><RotateTransform x:Name="MoreTurn"/></Path.RenderTransform></Path>
+          </Button>
+          <Button x:Name="Go" Style="{StaticResource Round}" ToolTip="Start (Enter)" AutomationProperties.Name="Start" Margin="6,0,0,0">
+            <Path Data="M8,14 L8,2 M2.5,7.5 L8,2 L13.5,7.5" Stroke="#1D3F73" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="16" Height="16"/>
+          </Button>
+          <Button x:Name="Stop" Style="{StaticResource Round}" ToolTip="Stop (Esc twice)" AutomationProperties.Name="Stop" Margin="6,0,0,0" Visibility="Collapsed">
+            <Border Width="13" Height="13" CornerRadius="3.5" Background="#1D3F73"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Grid>
+
+    <!-- What it heard, so a wrong word can be put right. Solid like the pill, so any wallpaper leaves it readable -->
+    <Grid x:Name="HeardRow" HorizontalAlignment="Center" Margin="0,7,0,0" Visibility="Collapsed">
+      <Button x:Name="HeardWords" MaxWidth="392" Cursor="Hand" Foreground="#D3E3F8" FontSize="13" FocusVisualStyle="{x:Null}">
+        <Button.Template><ControlTemplate TargetType="Button">
+          <Border x:Name="B" CornerRadius="15" Background="{StaticResource Glass}" BorderBrush="{StaticResource GlassEdge}" BorderThickness="1.5" Padding="13,4,12,6">
+            <ContentPresenter/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#FFD27A"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Button.Template>
+        <DockPanel>
+          <TextBlock x:Name="HeardPencil" DockPanel.Dock="Right" Text="&#xE70F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Margin="8,2,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="HeardText" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+      </Button>
+    </Grid>
+
+    <!-- One card at a time drops out of the pill -->
+    <Grid x:Name="Card" Width="420" Margin="0,10,0,0" Visibility="Collapsed" RenderTransformOrigin="0.5,0">
+      <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="CardScale"/><TranslateTransform x:Name="CardMove"/></TransformGroup></Grid.RenderTransform>
+      <Border x:Name="PlateBack" CacheMode="BitmapCache" VerticalAlignment="Top" CornerRadius="24" Background="{DynamicResource Paper}">
+        <Border.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="9" Direction="270" Opacity="0.30" Color="#071A38"/></Border.Effect>
+      </Border>
+      <Border x:Name="PlateFront" VerticalAlignment="Top" CornerRadius="24" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"/>
+      <!-- The plates follow the height of this one (Ui.Plates) -->
+      <StackPanel x:Name="Body" VerticalAlignment="Top">
+
+      <StackPanel x:Name="Ask" Margin="22,20,22,20" Visibility="Collapsed">
+        <TextBlock Text="Is this OK?" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        <ScrollViewer x:Name="AskScroll" MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+          <TextBlock x:Name="AskAction" Margin="0,0,8,0" AutomationProperties.LiveSetting="Assertive" FontSize="16" LineHeight="23" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+        </ScrollViewer>
+        <TextBlock x:Name="AskWhy" FontSize="14" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <UniformGrid Columns="2" Margin="-4,18,-4,0">
+          <Button x:Name="No" Style="{StaticResource Quiet}" Content="Don't allow"/>
+          <Button x:Name="Yes" Style="{StaticResource Main}" Content="Allow once"/>
+        </UniformGrid>
+        <Button x:Name="Always" Height="Auto" MinHeight="36" Style="{StaticResource Link}" Margin="0,8,0,-4" HorizontalAlignment="Center" Content="Always allow this" Visibility="Collapsed"/>
+        <TextBlock x:Name="AskKeys" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0"/>
+      </StackPanel>
+
+      <Grid x:Name="Result" Margin="22,18,14,20" Visibility="Collapsed">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel Margin="0,2,8,0">
+          <TextBlock x:Name="ResultTask" FontSize="13" Foreground="{DynamicResource Soft}" TextTrimming="CharacterEllipsis"/>
+          <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="0,5,0,0" Focusable="False">
+            <TextBlock x:Name="ResultText" Margin="0,0,8,0" AutomationProperties.LiveSetting="Polite" FontSize="16" LineHeight="23" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+          </ScrollViewer>
+          <StackPanel x:Name="How" Orientation="Horizontal" Margin="0,9,0,0" Visibility="Collapsed">
+            <Path Data="{StaticResource BoltShape}" Fill="{DynamicResource Bolt}" Width="10" Height="14" Stretch="Uniform" VerticalAlignment="Center"/>
+            <TextBlock x:Name="HowText" FontSize="13" Margin="7,0,0,0" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+          </StackPanel>
+          <Button x:Name="TrustLanguage" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="Collapsed"/>
+          <StackPanel x:Name="ResultButtons" Orientation="Horizontal" Margin="0,14,0,0">
+            <Button x:Name="DoIt" Style="{StaticResource Main}" Content="Do it for real" Margin="0,0,8,0" Visibility="Collapsed"/>
+            <Button x:Name="Save" Style="{StaticResource Quiet}" Content="Save as routine" Margin="0,0,8,0"/>
+            <Button x:Name="Afresh" Style="{StaticResource Quiet}" Content="Do it a new way" ToolTip="Forget how it was done and let the AI plan it again" Margin="0,0,8,0" Visibility="Collapsed"/>
+            <Button x:Name="Undo" Style="{StaticResource Quiet}" Content="Undo" ToolTip="Put back what this task changed" Margin="0,0,8,0" Visibility="Collapsed"/>
+            <Button x:Name="ShowSteps" Style="{StaticResource Link}" Height="42" Visibility="Collapsed"/>
+          </StackPanel>
+          <ScrollViewer x:Name="DoneSteps" MaxHeight="190" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" Visibility="Collapsed" Focusable="False">
+            <StackPanel x:Name="DoneList" Margin="0,0,8,0"/>
+          </ScrollViewer>
+          <StackPanel x:Name="Naming" Margin="0,14,0,0" Visibility="Collapsed">
+            <DockPanel>
+              <Button x:Name="SaveName" DockPanel.Dock="Right" Style="{StaticResource Main}" Content="Save" Margin="8,0,0,0"/>
+              <TextBox x:Name="RoutineName" Style="{StaticResource FieldBox}" Height="42" FontSize="15" VerticalContentAlignment="Center" MaxLength="60" AutomationProperties.Name="Name of the routine"/>
+            </DockPanel>
+            <TextBox x:Name="RoutineTask" Style="{StaticResource FieldBox}" MinHeight="42" MaxHeight="96" Margin="0,8,0,0" TextWrapping="Wrap" MaxLength="2000" AutomationProperties.Name="What the routine does"/>
+            <TextBlock Text="{}Put braces around what changes, such as {name}. Sayso asks for it each time." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,7,0,0"/>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Grid.Column="1">
+          <Button x:Name="CloseCard" Style="{StaticResource DarkIcon}" Content="&#xE711;" FontSize="11" ToolTip="Close" AutomationProperties.Name="Close"/>
+          <Button x:Name="Copy" Style="{StaticResource DarkIcon}" Content="&#xE8C8;" FontSize="13" ToolTip="Copy the answer" AutomationProperties.Name="Copy the answer"/>
+        </StackPanel>
+      </Grid>
+
+      <StackPanel x:Name="Teach" Margin="22,20,22,20" Visibility="Collapsed">
+        <TextBlock x:Name="TeachText" FontSize="17" LineHeight="25" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+        <DockPanel Margin="0,16,0,0" LastChildFill="True">
+          <Button x:Name="NextStep" DockPanel.Dock="Right" Style="{StaticResource Main}" Content="Next" Margin="0"/>
+          <TextBlock Text="I'll go on when you've done it." FontSize="14" TextWrapping="Wrap" Margin="0,0,12,0" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+        </DockPanel>
+      </StackPanel>
+
+      <ScrollViewer x:Name="Steps" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,14,8,14" Visibility="Collapsed" Focusable="False">
+        <StackPanel x:Name="StepList" Margin="20,0,14,0"/>
+      </ScrollViewer>
+
+      <ScrollViewer x:Name="Checkup" MaxHeight="490" VerticalScrollBarVisibility="Auto" Margin="0,18,8,14" Visibility="Collapsed" Focusable="False">
+        <StackPanel Margin="22,0,14,0">
+          <DockPanel>
+            <Button x:Name="CheckBack" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Back" Margin="0,-8,-10,0"/>
+            <TextBlock Text="Check-up" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+          </DockPanel>
+          <TextBlock Text="Tries each key, your apps and your microphone." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,2,0,2"/>
+          <StackPanel x:Name="CheckList"/>
+          <Button x:Name="CheckAgain" Style="{StaticResource Quiet}" Content="Check again" HorizontalAlignment="Left" Margin="0,16,0,4"/>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- What will happen, while the user is still typing -->
+      <DockPanel x:Name="Ahead" Margin="22,16,18,17" Visibility="Collapsed">
+        <Path x:Name="AheadBolt" Data="{StaticResource BoltShape}" Fill="{DynamicResource Bolt}" Width="13" Height="18" Stretch="Uniform" VerticalAlignment="Top" Margin="0,3,13,0" RenderTransformOrigin="0.5,0.5"/>
+        <StackPanel>
+          <TextBlock x:Name="AheadText" FontSize="16" LineHeight="23" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" MaxHeight="69" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock x:Name="AheadNote" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+      </DockPanel>
+
+      <StackPanel x:Name="Home" Margin="12,14,12,12" Visibility="Collapsed"/>
+
+      <!-- How much Sayso may do by itself -->
+      <StackPanel x:Name="Modes" Margin="22,18,22,16" Visibility="Collapsed">
+        <RadioButton x:Name="ModeAlways" GroupName="mode" Style="{StaticResource Option}" AutomationProperties.Name="Always ask" AutomationProperties.HelpText="Asks before anything that changes something"><StackPanel>
+          <TextBlock Text="Always ask" FontWeight="SemiBold"/><TextBlock Text="Asks before anything that changes something" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap"/></StackPanel></RadioButton>
+        <RadioButton x:Name="ModePlan" GroupName="mode" Style="{StaticResource Option}" Margin="0,8,0,0" AutomationProperties.Name="Rehearse" AutomationProperties.HelpText="Points at its first steps without touching anything"><StackPanel>
+          <TextBlock Text="Rehearse" FontWeight="SemiBold"/><TextBlock Text="Points at its first steps without touching anything" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap"/></StackPanel></RadioButton>
+        <RadioButton x:Name="ModeAuto" GroupName="mode" Style="{StaticResource Option}" Margin="0,8,0,0" AutomationProperties.Name="Auto" AutomationProperties.HelpText="Works by itself. Asks before sending, deleting, buying or signing in"><StackPanel>
+          <TextBlock Text="Auto" FontWeight="SemiBold"/><TextBlock Text="Works by itself. Asks before sending, deleting, buying or signing in" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap"/></StackPanel></RadioButton>
+        <RadioButton x:Name="ModeTurbo" GroupName="mode" Style="{StaticResource Option}" Margin="0,8,0,0" AutomationProperties.Name="Turbo"><StackPanel>
+          <TextBlock Text="Turbo" FontWeight="SemiBold"/><TextBlock x:Name="TurboNote" Text="Never asks, for one hour" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap"/></StackPanel></RadioButton>
+        <StackPanel x:Name="Sure" Margin="32,8,0,4" Visibility="Collapsed">
+          <TextBlock x:Name="SureText" AutomationProperties.LiveSetting="Assertive" Text="Sayso will also send, delete and buy without asking you. Password managers, passwords and card numbers on payment pages, dangerous commands and your never-touch list stay off limits. Esc twice stops a task." FontSize="14" LineHeight="20" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+          <Button x:Name="TurboOn" Style="{StaticResource Main}" Background="#B4430F" Content="Turn on Turbo" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+        </StackPanel>
+        <Border Height="1" Background="{DynamicResource Well}" Margin="0,14,0,8"/>
+        <TextBlock Text="Way of working" Style="{StaticResource Label}" Margin="0,4,0,0"/>
+        <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+          <RadioButton x:Name="WayHands" GroupName="way" Style="{StaticResource Segment}" Content="Hands-on"/>
+          <RadioButton x:Name="WayAlong" GroupName="way" Style="{StaticResource Segment}" Content="Alongside"/>
+          <RadioButton x:Name="WayShow" GroupName="way" Style="{StaticResource Segment}" Content="Show me"/>
+        </UniformGrid></Border>
+        <TextBlock x:Name="WayNote" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
+
+      <!-- What a routine still needs to know -->
+      <StackPanel x:Name="Blanks" Margin="22,18,22,20" Visibility="Collapsed">
+        <TextBlock x:Name="BlankTask" FontSize="16" LineHeight="23" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" MaxHeight="92" TextTrimming="CharacterEllipsis"/>
+        <StackPanel x:Name="BlankList"/>
+        <DockPanel Margin="0,16,0,0">
+          <Button x:Name="BlankGo" DockPanel.Dock="Right" Style="{StaticResource Main}" Content="Start" Margin="0"/>
+          <TextBlock x:Name="BlankHint" FontSize="13" TextWrapping="Wrap" Margin="0,0,12,0" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+        </DockPanel>
+      </StackPanel>
+
+      <StackPanel x:Name="History" Margin="22,18,8,14" Visibility="Collapsed">
+        <DockPanel Margin="0,0,14,0">
+          <Button x:Name="HistoryBack" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Back" Margin="0,-8,-10,0"/>
+          <TextBlock Text="Past tasks" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        </DockPanel>
+        <Grid Margin="0,10,14,8">
+          <TextBox x:Name="Find" Style="{StaticResource FieldBox}" Height="40" FontSize="15" VerticalContentAlignment="Center" MaxLength="100" AutomationProperties.Name="Search past tasks"/>
+          <TextBlock x:Name="FindHint" Text="Search by any word" FontSize="15" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="13,0,0,1" IsHitTestVisible="False"/>
+        </Grid>
+        <ScrollViewer x:Name="HistoryScroll" Margin="-12,0,0,0" MaxHeight="380" VerticalScrollBarVisibility="Auto" Focusable="False">
+          <StackPanel x:Name="HistoryList" Margin="0,0,6,0"/>
+        </ScrollViewer>
+      </StackPanel>
+
+      <StackPanel x:Name="Settings" Margin="0,16,0,0" Visibility="Collapsed">
+        <Border Style="{StaticResource Track}" Margin="10,0"><UniformGrid x:Name="TabRow" Rows="1">
+          <RadioButton x:Name="TabGeneral" GroupName="tab" Style="{StaticResource Segment}" FontSize="13" Content="General"/>
+          <RadioButton x:Name="TabVoice" GroupName="tab" Style="{StaticResource Segment}" FontSize="13" Content="Voice"/>
+          <RadioButton x:Name="TabKeys" GroupName="tab" Style="{StaticResource Segment}" FontSize="13" Content="Connectors"/>
+          <RadioButton x:Name="TabSafety" GroupName="tab" Style="{StaticResource Segment}" FontSize="13" Content="Safety"/>
+          <RadioButton x:Name="TabMemory" GroupName="tab" Style="{StaticResource Segment}" FontSize="13" Content="Memory"/>
+        </UniformGrid></Border>
+        <ScrollViewer x:Name="SettingsScroll" MaxHeight="440" VerticalScrollBarVisibility="Auto" Margin="0,16,8,14" Focusable="False">
+          <Grid Margin="22,0,14,4">
+          <StackPanel x:Name="General">
+            <TextBlock Text="Always keep in mind" Style="{StaticResource Label}" Margin="0"/>
+            <Grid Margin="0,9,0,0">
+              <TextBox x:Name="Standing" Style="{StaticResource FieldBox}" Height="62" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="1500" AutomationProperties.Name="Always keep in mind"/>
+              <TextBlock x:Name="StandingHint" Text="For example: use Edge, and answer in Vietnamese" FontSize="14" Foreground="{DynamicResource Soft}" Margin="13,9,10,0" IsHitTestVisible="False"/>
+            </Grid>
+            <TextBlock Text="Open Sayso with" Style="{StaticResource Label}"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="Open1" GroupName="open" Style="{StaticResource Segment}" FontSize="12" Content="Ctrl + Space"/>
+              <RadioButton x:Name="Open2" GroupName="open" Style="{StaticResource Segment}" FontSize="12" Content="Ctrl + Shift + Space"/>
+              <RadioButton x:Name="Open3" GroupName="open" Style="{StaticResource Segment}" FontSize="12" Content="Alt + S"/>
+            </UniformGrid></Border>
+            <TextBlock x:Name="KeyNote" AutomationProperties.LiveSetting="Polite" FontSize="13" Foreground="{DynamicResource Alert}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <TextBlock Text="Colours" Style="{StaticResource Label}"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="ThemeAuto" GroupName="theme" Style="{StaticResource Segment}" Content="System"/>
+              <RadioButton x:Name="ThemeLight" GroupName="theme" Style="{StaticResource Segment}" Content="Light"/>
+              <RadioButton x:Name="ThemeDark" GroupName="theme" Style="{StaticResource Segment}" Content="Dark"/>
+            </UniformGrid></Border>
+            <CheckBox x:Name="AllSteps" Style="{StaticResource Check}" Content="Show every step while Sayso works" Margin="0,18,0,0"/>
+            <CheckBox x:Name="Autostart" Style="{StaticResource Check}" Content="Start with Windows" Margin="0,8,0,0"/>
+            <StackPanel Orientation="Horizontal" Margin="-10,12,0,0">
+              <Button x:Name="OpenCheck" Style="{StaticResource Link}" Content="Check that everything works"/>
+              <Button x:Name="Quit" Style="{StaticResource Link}" Content="Quit Sayso"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel x:Name="Voice" Visibility="Collapsed">
+            <TextBlock Text="Hold to speak" Style="{StaticResource Label}" Margin="0"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="Talk1" GroupName="talk" Style="{StaticResource Segment}" Content="F9"/>
+              <RadioButton x:Name="Talk2" GroupName="talk" Style="{StaticResource Segment}" Content="F8"/>
+              <RadioButton x:Name="Talk3" GroupName="talk" Style="{StaticResource Segment}" Content="Right Ctrl"/>
+            </UniformGrid></Border>
+            <TextBlock Text="Hold to dictate into any text box" Style="{StaticResource Label}"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="Dictate1" GroupName="dictate" Style="{StaticResource Segment}" Content="F8"/>
+              <RadioButton x:Name="Dictate2" GroupName="dictate" Style="{StaticResource Segment}" Content="F9"/>
+              <RadioButton x:Name="Dictate3" GroupName="dictate" Style="{StaticResource Segment}" Content="Right Ctrl"/>
+              <RadioButton x:Name="Dictate4" GroupName="dictate" Style="{StaticResource Segment}" Content="Off"/>
+            </UniformGrid></Border>
+            <TextBlock x:Name="DictateNote" Text="That key is the one for speaking to Sayso, so dictation is off. Pick another one." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,7,0,0" Visibility="Collapsed"/>
+            <TextBlock Text="Start when I stop talking for" Style="{StaticResource Label}"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="Quiet1" GroupName="quiet" Style="{StaticResource Segment}" Content="0.75 s"/>
+              <RadioButton x:Name="Quiet2" GroupName="quiet" Style="{StaticResource Segment}" Content="1 s"/>
+              <RadioButton x:Name="Quiet3" GroupName="quiet" Style="{StaticResource Segment}" Content="1.5 s"/>
+              <RadioButton x:Name="Quiet4" GroupName="quiet" Style="{StaticResource Segment}" Content="2.5 s"/>
+              <RadioButton x:Name="Quiet5" GroupName="quiet" Style="{StaticResource Segment}" Content="Never"/>
+            </UniformGrid></Border>
+            <TextBlock Text="Microphone" Style="{StaticResource Label}"/>
+            <StackPanel x:Name="Mics" Margin="0,5,0,0"/>
+            <CheckBox x:Name="Wake" Style="{StaticResource Check}" Content="Start listening when I say &#x201C;Hey Sayso&#x201D;" Margin="0,14,0,0"/>
+            <TextBlock Text="The microphone stays on for this. Windows listens for these two words on this PC, and nothing is sent before you say them." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="30,3,0,0"/>
+            <CheckBox x:Name="Early" Style="{StaticResource Check}" Content="Open an app while I'm still speaking" Margin="0,8,0,0"/>
+            <CheckBox x:Name="Speak" Style="{StaticResource Check}" Content="Read answers aloud" Margin="0,8,0,0"/>
+            <CheckBox x:Name="Names" Style="{StaticResource Check}" Content="Correct names and brands" Margin="0,8,0,0"/>
+            <TextBlock Text="My words" Style="{StaticResource Label}"/>
+            <Grid Margin="0,9,0,0">
+              <TextBox x:Name="Words" Style="{StaticResource FieldBox}" Height="62" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="My words"/>
+              <TextBlock x:Name="WordsHint" Text="Names I say often, one on each line: Anna, NotTyvox" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Soft}" Margin="13,9,10,0" IsHitTestVisible="False"/>
+            </Grid>
+            <TextBlock Text="Sayso adds a name here when you correct one." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,7,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="Keys" Visibility="Collapsed">
+            <TextBlock Text="Thinking" Style="{StaticResource Label}" Margin="0"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="ModelSmart" GroupName="model" Style="{StaticResource Segment}" Content="Smart"/>
+              <RadioButton x:Name="ModelFast" GroupName="model" Style="{StaticResource Segment}" Content="Fast"/>
+            </UniformGrid></Border>
+            <TextBlock Text="Who does what" Style="{StaticResource Label}"/>
+            <StackPanel x:Name="WhoDoes" Margin="0,5,0,0"/>
+            <TextBlock Text="Connected" Style="{StaticResource Label}"/>
+            <DockPanel Margin="0,4,0,0">
+              <Button x:Name="Fastest" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Put the fastest first" Visibility="Collapsed" VerticalAlignment="Top" Margin="8,-8,-10,-8"/>
+              <TextBlock Text="The top one is asked first. When it is busy or used up, the next one takes over." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap"/>
+            </DockPanel>
+            <StackPanel x:Name="ServiceList"/>
+            <TextBlock x:Name="MoreTitle" Text="Add a connector" Style="{StaticResource Label}"/>
+            <StackPanel x:Name="MoreList"/>
+          </StackPanel>
+          <StackPanel x:Name="Safety" Visibility="Collapsed">
+            <DockPanel>
+              <Button x:Name="ChangeMode" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Change" Margin="8,-8,-10,-8" VerticalAlignment="Top"/>
+              <TextBlock x:Name="ModeNow" Style="{StaticResource Label}" Margin="0"/>
+            </DockPanel>
+            <TextBlock x:Name="ModeNote" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,4,8,0"/>
+            <TextBlock Text="Never touch these apps or sites" Style="{StaticResource Label}"/>
+            <Grid Margin="0,9,0,0">
+              <TextBox x:Name="Never" Style="{StaticResource FieldBox}" Height="62" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="1000" AutomationProperties.Name="Never touch these apps or sites"/>
+              <TextBlock x:Name="NeverHint" Text="One on each line, for example: Steam, or facebook.com" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Soft}" Margin="13,9,10,0" IsHitTestVisible="False"/>
+            </Grid>
+            <TextBlock Text="Always allowed" Style="{StaticResource Label}"/>
+            <TextBlock x:Name="AllowedNote" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,4,0,0" Text="Nothing yet. When Sayso asks about something harmless, you can choose to always allow it. Sending, deleting, buying and passwords ask every time."/>
+            <StackPanel x:Name="Allowed" Margin="-12,4,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="Memory" Visibility="Collapsed">
+            <TextBlock Text="Notes for apps and sites" Style="{StaticResource Label}" Margin="0"/>
+            <Grid Margin="0,9,0,14">
+              <TextBox x:Name="AppNotes" Style="{StaticResource FieldBox}" Height="84" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="4000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Notes for apps and sites"/>
+              <TextBlock x:Name="AppNotesHint" Text="One on each line, for example: Gmail: sign emails with Best, Sam" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Soft}" Margin="13,9,10,0" IsHitTestVisible="False"/>
+            </Grid>
+            <CheckBox x:Name="Learn" Style="{StaticResource Check}" Content="Remember how a task was done"/>
+            <DockPanel Margin="32,0,0,0">
+              <Button x:Name="Unlearn" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Forget all" Margin="8,-7,-10,0" VerticalAlignment="Top"/>
+              <TextBlock x:Name="LearnedNote" FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,2,8,0"/>
+            </DockPanel>
+            <CheckBox x:Name="Clips" Style="{StaticResource Check}" Content="Remember what I copy" Margin="0,12,0,0"/>
+            <TextBlock Text="The last 25 texts, until Sayso closes. Never from password managers, and nothing that looks like a password." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="32,2,8,0"/>
+            <CheckBox x:Name="KeepHistory" Style="{StaticResource Check}" Content="Keep a list of past tasks" Margin="0,12,0,0"/>
+            <TextBlock Text="Only on this PC, never with passwords or card numbers." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="32,2,8,0"/>
+            <StackPanel Orientation="Horizontal" Margin="22,4,0,0">
+              <Button x:Name="OpenHistory" Style="{StaticResource Link}" Content="Past tasks"/>
+              <Button x:Name="ClearHistory" Style="{StaticResource Link}" Content="Clear the list"/>
+            </StackPanel>
+          </StackPanel>
+          </Grid>
+        </ScrollViewer>
+      </StackPanel>
+      </StackPanel>
+    </Grid>
+  </StackPanel>
+</Window>

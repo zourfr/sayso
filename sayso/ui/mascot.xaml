@@ -1,0 +1,17 @@
+<Canvas Width="48" Height="48">
+  <Canvas.RenderTransform><TransformGroup>
+    <ScaleTransform x:Name="Squash@" CenterX="25" CenterY="42"/><RotateTransform x:Name="Tilt@" CenterX="25" CenterY="40"/><TranslateTransform x:Name="Hop@"/>
+  </TransformGroup></Canvas.RenderTransform>
+  <Path Data="M25,4 C36.5,4 45,12.2 45,23 C45,33.8 36.5,41.5 25,41.5 C21.8,41.5 19,41 16.4,39.9 C13.2,42.8 9,44.4 4.6,43.9 C7.4,41.2 8.6,38 8.1,34.4 C6.1,31.2 5,27.3 5,23 C5,12.2 13.5,4 25,4 Z" Stroke="#66FFF6DC" StrokeThickness="1">
+    <Path.Fill><RadialGradientBrush GradientOrigin="0.36,0.22" Center="0.45,0.4" RadiusX="0.75" RadiusY="0.75">
+      <GradientStop Color="#FFF3C9" Offset="0"/><GradientStop Color="#FFD071" Offset="0.42"/><GradientStop Color="#FF9A4F" Offset="0.86"/><GradientStop Color="#F47B3E" Offset="1"/>
+    </RadialGradientBrush></Path.Fill>
+  </Path>
+  <Canvas x:Name="Eyes@">
+    <Canvas.RenderTransform><TransformGroup><ScaleTransform x:Name="Lids@" CenterY="23.5"/><TranslateTransform x:Name="Look@"/></TransformGroup></Canvas.RenderTransform>
+    <Rectangle Width="4.6" Height="9.5" RadiusX="2.3" RadiusY="2.3" Fill="#3B2114" Canvas.Left="18.2" Canvas.Top="17.5" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform x:Name="EyeL@"/></Rectangle.RenderTransform></Rectangle>
+    <Rectangle Width="4.6" Height="9.5" RadiusX="2.3" RadiusY="2.3" Fill="#3B2114" Canvas.Left="28.6" Canvas.Top="17.5" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform x:Name="EyeR@"/></Rectangle.RenderTransform></Rectangle>
+  </Canvas>
+  <!-- The same eyes, laughing -->
+  <Path x:Name="Happy@" Opacity="0" Data="M17.4,24.2 Q20.5,18.4 23.6,24.2 M27.8,24.2 Q30.9,18.4 34,24.2" Stroke="#3B2114" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+</Canvas>
