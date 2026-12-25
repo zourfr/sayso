@@ -1,17 +1,27 @@
+<div align="center">
+
+<img src="brand/icon.svg" width="128" height="128" alt="Sayso logo: a yellow speech bubble with two eyes">
+
 # Sayso
 
-Talk to your Windows PC and it does the work.
+**Say it, and your Windows PC does it.**
 
-Sayso is a free, open-source assistant for Windows by Zour. Type a task, or hold F9 and say it. Sayso looks at your screen,
-uses your apps with the mouse and keyboard, and checks the result.
+A free, open-source AI assistant for Windows 10 and 11, by Zour.
 
-It asks before things that are hard to undo, such as sending, deleting, buying or signing in. Many small requests (open an
-app, set the volume, start a timer) need no AI at all.
-
-The thinking is done by an AI service that you choose. You can use a free key from Gemini or Groq, a service you already
-pay for, or a model that runs on your own PC.
+[**Download**](https://github.com/zourfr/sayso/releases/latest) · [Guide](docs/GUIDE.md) · [Privacy](docs/PRIVACY.md) · [Changelog](CHANGELOG.md)
 
 ![The Sayso bar at the top of the screen](docs/pictures/pill.png)
+
+</div>
+
+Type a task, or hold F9 and say it. Sayso looks at your screen, uses your apps with the mouse and keyboard, and checks the
+result.
+
+- **Does the whole job:** opens apps, clicks, types, messages people, makes documents, tidies files and runs plans on time.
+- **Asks first:** before things that are hard to undo, such as sending, deleting, buying or signing in. Only Turbo mode skips
+  most of these questions, and you turn that on yourself.
+- **Quick:** many small requests (open an app, set the volume, start a timer) need no AI at all.
+- **Your choice of AI:** a free key from Gemini or Groq, a service you already pay for, or a model on your own PC.
 
 ![The home card with things you can ask](docs/pictures/home.png)
 
@@ -25,7 +35,8 @@ pay for, or a model that runs on your own PC.
 
 For Windows 10 or 11. No administrator rights are needed.
 
-1. Download `Sayso-1.1.0.msi` from [Releases](https://github.com/zourfr/sayso/releases).
+1. Download `Sayso-1.1.0.msi` or `Sayso-1.1.0.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
+   install the same app.
 2. Run it. It installs for your account only, adds Sayso to the Start menu and opens it.
 
 **Windows may warn you about an unknown publisher.** That is because the app is not signed: a certificate costs money. Some
