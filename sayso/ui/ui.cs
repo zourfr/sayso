@@ -888,6 +888,7 @@ public static partial class Ui {
     Choice(QuietButtons, QuietIds, "quiet_after", n => { });
     Tickbox("Speak", "speak", on => { speak = on; if (!on) Say(""); });
     Tickbox("Early", "early", on => { });
+    Tickbox("MicReady", "mic_ready", on => { });
     Tickbox("AllSteps", "steps", on => { stepsAlways = on; });
     Tickbox("Learn", "learn", on => { });
     Tickbox("Clips", "clips", on => { });
@@ -941,6 +942,7 @@ public static partial class Ui {
     Pick(QuietButtons, QuietIds, S(m, "quiet_after"));
     Get<CheckBox>(pill, "Speak").IsChecked = speak;
     Get<CheckBox>(pill, "Early").IsChecked = B(m, "early");
+    Get<CheckBox>(pill, "MicReady").IsChecked = B(m, "mic_ready");
     Get<CheckBox>(pill, "AllSteps").IsChecked = B(m, "steps");
     Get<CheckBox>(pill, "Learn").IsChecked = B(m, "learn");
     Get<CheckBox>(pill, "Clips").IsChecked = B(m, "clips");
@@ -1120,7 +1122,7 @@ public static partial class Ui {
       case "task": State("ready", ""); if (!BlankSaid(S(m, "text"))) { bySpeech = true; Start(S(m, "text"), Manner, false); bySpeech = false; } break;
       case "aloud": Aloud(S(m, "text")); break;
       case "spoken": Spoken(S(m, "text")); break;
-      case "check_words": CheckWords(S(m, "text"), S(m, "language"), B(m, "during")); break;
+      case "check_words": CheckWords(S(m, "text"), S(m, "language"), B(m, "during"), S(m, "heard"), S(m, "name")); break;
       case "words": // Sayso added a name
         var mine = Get<TextBox>(pill, "Words");
         if (!mine.IsKeyboardFocused) { loading = true; mine.Text = S(m, "text"); loading = false; }

@@ -149,6 +149,7 @@ class Microphone:
 
     def __init__(self, chosen: str = "") -> None:
         self.chosen = chosen
+        self.awake = False  # sound is arriving, even if it is only silence
         self.name = ""  # the one in use
 
     def start(self) -> None:
@@ -166,6 +167,10 @@ class Microphone:
         if _MADE_UP.search(self.name) and others:
             self._add()
         self._began = self._added = time.monotonic()
+
+    def _take_over(self, one: _Input, sound: bytearray) -> None:
+        self._waiting, self._open, self._used, self._out = [], [(one, sound)], one, sound
+        self.name, self.awake, self._began = one.name, True, time.monotonic()
 
     def _add(self) -> None:
         """Opens the next microphone that can be opened. An error only when there is none at all."""
@@ -193,6 +198,7 @@ class Microphone:
         now = time.monotonic()
         for n, (one, sound) in enumerate(list(self._open)):
             new = one.read()
+            self.awake = self.awake or bool(new)
             sound += new
             # The first one gets half a second to wake up before another one counts.
             if not self._used and loudness(new) > SILENT and (n == 0 or now - self._began > 0.5):
@@ -215,6 +221,58 @@ class Microphone:
                 rest = bytes(sound)
         self._open = []
         return rest
+
+
+class Ready:
+    """Keeps the microphone on with the last half second of sound, so that no first word is lost. Only when the user chose that.
+
+    The sound is in memory and is thrown away again and again. Use from the thread that records.
+    """
+    KEEP = RATE  # half a second, in bytes
+
+    def __init__(self) -> None:
+        self._one: _Input | None = None
+        self._again = self._heard = 0.0
+
+    def keep(self, on: bool, chosen: str = "") -> None:
+        """Called again and again: turns it on or off, follows another choice of microphone, and starts anew after an error."""
+        now = time.monotonic()
+        if self._one and (not on or chosen != self._chosen or now - self._heard > 3):  # nothing for 3 s: it was unplugged, or the PC slept
+            self.close()
+        if not on or now < self._again:
+            return
+        try:
+            if not self._one:
+                names = microphones()
+                one = _Input(chosen if chosen in names else names[0] if names else "")
+                one.start()
+                self._one, self._chosen, self._sound, self._heard, self._loud = one, chosen, bytearray(), now, False
+            new = self._one.read()
+        except OSError:
+            self.close()
+            self._again = now + 10
+            return
+        if new:
+            self._heard, self._loud = now, self._loud or loudness(new) > SILENT
+            self._sound += new
+            del self._sound[:-self.KEEP]
+
+    def take(self) -> Microphone | None:
+        """The microphone that is on already, with what it heard just now. None when it is off, or has never sent any sound."""
+        if not self._one or not self._loud:
+            self.close()
+            return None
+        mic, one, self._one = Microphone(self._chosen), self._one, None
+        mic._take_over(one, self._sound)
+        return mic
+
+    def close(self) -> None:
+        one, self._one = self._one, None
+        if one:
+            try:
+                one.stop()
+            except OSError:
+                pass
 
 
 class Phrases:

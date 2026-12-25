@@ -73,16 +73,18 @@ public static partial class Ui {
     HeardShown();
   }
   // Another language than English is easy to mishear, so nothing starts before the user has looked.
-  static void CheckWords(string words, string language, bool during) {
+  // The same when an app's name was not clear: the box has the one that was probably meant.
+  static void CheckWords(string words, string language, bool during, string heard, string name) {
     Spoken("");
     State(during ? "paused" : "ready", "");
     Arrive();
     tongue = language;
-    Notice("That sounded like " + language + ". I may mishear other languages than English. If a word is wrong, type it, then press Enter.");
+    Notice(name != "" ? "Did you mean " + name + "? I heard \u201C" + heard + "\u201D. Press Enter if that's right, or type the right word."
+      : "That sounded like " + language + ". I may mishear other languages than English. If a word is wrong, type it, then press Enter.");
     notice = during; // with no task waiting, "ready" must not take the card away
     var trust = Get<Button>(pill, "TrustLanguage");
     trust.Content = "Don't check " + language + " again";
-    Show(trust, true);
+    Show(trust, name == "");
     InBox(words);
     untried = true;
     Say(Get<TextBlock>(pill, "ResultText").Text);

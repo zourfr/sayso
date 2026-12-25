@@ -2,6 +2,22 @@
 
 Newest first.
 
+## 1.1.1
+
+Hears you better:
+
+- Apps that were taken for ordinary words are put right: "close clause" closes Claude, "close the braille" closes Brave. When
+  a name is only a guess, Sayso asks "Did you mean Claude?" before it starts.
+- "Me to call mom" becomes "Remind me to call mom", and "lose Discord" becomes "Close Discord", when the first sound was lost.
+- "Listening" shows only once sound really arrives, so you know when to start. Letting go of the key a little early no longer
+  cuts the last word.
+- New in Settings > Voice, off by default: "Keep the microphone ready" also catches what you say the moment you press the key.
+- Gemini is told that you speak to your PC, and which apps are open.
+
+Fixed:
+
+- Dictated text is no longer read as an order: "close cloud" in a letter stays as you said it.
+
 ## 1.1.0
 
 New:

@@ -306,6 +306,8 @@
             </UniformGrid></Border>
             <TextBlock Text="Microphone" Style="{StaticResource Label}"/>
             <StackPanel x:Name="Mics" Margin="0,5,0,0"/>
+            <CheckBox x:Name="MicReady" Style="{StaticResource Check}" Content="Keep the microphone ready" Margin="0,14,0,0"/>
+            <TextBlock Text="Catches your first word when you speak at once. The microphone stays on: Sayso keeps the last half second in memory and sends nothing until you press the key." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="32,2,8,0"/>
             <CheckBox x:Name="Early" Style="{StaticResource Check}" Content="Open an app while I'm still speaking" Margin="0,14,0,0"/>
             <CheckBox x:Name="Speak" Style="{StaticResource Check}" Content="Read answers aloud" Margin="0,8,0,0"/>
             <CheckBox x:Name="Names" Style="{StaticResource Check}" Content="Correct names and brands" Margin="0,8,0,0"/>

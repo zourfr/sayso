@@ -35,7 +35,7 @@ result.
 
 For Windows 10 or 11. No administrator rights are needed.
 
-1. Download `Sayso-1.1.0.msi` or `Sayso-1.1.0.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
+1. Download `Sayso-1.1.1.msi` or `Sayso-1.1.1.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
    install the same app.
 2. Run it. It installs for your account only, adds Sayso to the Start menu and opens it.
 
@@ -44,7 +44,7 @@ virus scanners are also wary of new, unsigned files. To check that your download
 PowerShell, in the folder where the file is:
 
 ```powershell
-Get-FileHash .\Sayso-1.1.0.msi -Algorithm SHA256
+Get-FileHash .\Sayso-1.1.1.msi -Algorithm SHA256
 ```
 
 The long code must be the same as the SHA-256 shown on the release page (capital or small letters don't matter). If it is

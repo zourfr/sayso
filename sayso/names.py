@@ -17,7 +17,7 @@ _JOINS = re.compile(r"[ \-]*(?:& ?)?")  # between two parts of one name there is
 _DIGITS = dict(zip("0123456789", "zero one two three four five six seven eight nine".split()))
 _LITTLE = set("a an the my your his her our their this that all one it i you we no not in on at to for of is are".split())
 _LISTED = {"ListItem", "TreeItem", "TabItem", "DataItem", "Hyperlink", "Text", "Button", "Edit", "Document"}
-_SOUNDS = [(re.compile(a), b) for a, b in (("ph", "f"), ("s?ch|sh", "s"), ("gh", "g"), ("ck|q", "k"), ("c(?=[eiy])", "s"), ("c", "k"), ("x", "ks"), ("z", "s"),
+_SOUNDS = [(re.compile(a), b) for a, b in (("ph", "f"), ("s?ch|sh", "s"), ("gh(?=t)", ""), ("gh", "g"), ("ck|q", "k"), ("c(?=[eiy])", "s"), ("c", "k"), ("x", "ks"), ("z", "s"),
                                            ("w", "u"), ("[ae][iy]", "ai"), ("y", "i"), (r"(.)\1+", r"\1"))]
 
 
@@ -137,9 +137,9 @@ def _ordered(text: str, apps: list[str]) -> str:
     return _ORDER.sub(right, text)
 
 
-def fix(text: str, mine: list[str] = (), near: list[str] = (), english: bool = True) -> str:
-    """The same words with the names put right."""
-    if english:
+def fix(text: str, mine: list[str] = (), near: list[str] = (), english: bool = True, order: bool = True) -> str:
+    """The same words with the names put right. `order`: it is said to Sayso, and not dictated into a letter."""
+    if english and order:
         text = _ordered(text, [*mine, *near])
     tokens = list(_TOKEN.finditer(text))
     out, at, i = [], 0, 0

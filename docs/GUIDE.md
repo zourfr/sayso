@@ -26,7 +26,11 @@ In **Settings > Memory** you can add notes for apps and sites, one per line, suc
 
 ## Talking and typing
 
-- Hold **F9**, speak, and let go. Or press the microphone button. Sayso stops listening after a short silence.
+- Hold **F9**, wait until you see that Sayso listens, speak, and let go. Or press the microphone button. Then Sayso stops
+  listening after a short silence. If that comes too soon, choose a longer one in Settings > Voice.
+- To speak at once, turn on **Keep the microphone ready** in Settings > Voice. The microphone then stays on, and Windows shows
+  that it is in use.
+- "Did you mean Claude?" means that an app's name was not clear. Press Enter if it is right, or type the right word.
 - What it heard is shown under the bar. Click it to fix a word, then press Enter.
 - Put names you say often in **My words** (Settings > Voice).
 - Speaking another language: Sayso shows what it heard first, so you can correct it.

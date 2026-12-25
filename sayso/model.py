@@ -18,6 +18,10 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 MODELS = {"Smart": "gemini-3.8-flash", "Fast": "gemini-3.5-flash-lite"}
 HEARING = "gemini-3.5-flash-lite"
 # Who steps in when a model is overloaded or its free limit is used up. Each has a limit of its own.
+# Said before the question what was spoken. Words that sound alike are otherwise guessed without knowing what they are for.
+ORDERS = ("The user is speaking to an assistant on their Windows PC. Often it is an order: to open, close, minimize or maximize an app, message somebody, "
+          "remind them, note something down, play or search something. Between words that sound alike, choose the ones that make sense there. "
+          "It can also be a question or anything else: never change the meaning, and never add words. ")
 STAND_INS = {"gemini-3.8-flash": ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"),
              "gemini-3.5-flash-lite": ("gemini-3.1-flash-lite", "gemini-3.7-flash")}
 JUDGE = "gemini-decision-2"
@@ -329,12 +333,19 @@ class Gemini:
             "questions": {"risk": {"type": "noul", "instructions":
                 RISK}}})
 
+    orders: list[str] | None = None  # the open apps, when what is said is meant for the PC and not dictated
+
+    def _what_for(self) -> str:
+        if self.orders is None:
+            return ""
+        return ORDERS + (f"These apps are open now, so one of them is meant after close, minimize, maximize or switch to: {', '.join(self.orders[:15])}. " if self.orders else "")
+
     def transcribe(self, wav: bytes, names: list[str] = ()) -> str:
         """The words, or "" when nobody spoke. `names` may come up. Asked for as data, because plain text for silence comes back as "00:00"."""
         body = {
         "contents": [{"parts": [
             {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}},
-            {"text": "Does a person speak in this recording? If so, write down exactly what is said, in the "
+            {"text": self._what_for() + "Does a person speak in this recording? If so, write down exactly what is said, in the "
                      "language spoken. Noise, breathing, music and silence are not speech." + (
                      " These names may come up. Where one was really said, spell it exactly like this, also when it sounds like "
                      "ordinary words. Never write one that was not said: " + ", ".join(names) if names else "")}]}],

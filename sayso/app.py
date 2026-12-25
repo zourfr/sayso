@@ -20,7 +20,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import extras  # first: it loads the do_ files
-from . import blanks, complete, day, direct, do_facts, do_files, early, edits, instant, known as about, message, names, opening, plans, pointed, safety, settings, snip, undo, updates, vault, voice, watched, winio
+from . import blanks, complete, day, direct, do_facts, do_files, early, edits, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, undo, updates, vault, voice, watched, winio
 from .board import Board
 from .commands import Command, describe, parse, verb_of
 from .agent import EVERY, Agent, Interrupted, Plan, Stopped
@@ -42,10 +42,9 @@ TURBO_SECONDS = 3600  # then it is Auto again
 AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
 
 # Shown once after an update, with the version it belongs to.
-NEWS = "1.1.0", ("Sayso 1.1.0 is here\n\n"
-                 "Say “message Sam on Discord: on my way” and it finds the chat. It still asks before it sends.\n\n"
-                 "The new button in the bar lets you draw a box on the screen and ask about it. Tab finishes your sentence. Say “good morning” for your day.\n\n"
-                 "For more ideas, ask “what can I say?”")
+NEWS = "1.1.1", ("Sayso 1.1.1 hears you better\n\n"
+                 "“Close clause” now closes Claude. When a name isn’t clear, Sayso asks before it starts.\n\n"
+                 "Wait until you see that it listens, then speak. To speak at once, turn on “Keep the microphone ready” in Settings > Voice.")
 
 NO_MIC = ("I can't use the microphone. Check that one is plugged in, and in Windows Settings > "
           "Privacy & security > Microphone, let desktop apps use it.")
@@ -165,10 +164,13 @@ class App:
         # The message loop, the task and the keys each have a thread. This guards who is busy.
         self.lock = threading.RLock()
         self.last = ""  # the last task as the user said it, for "do that again"
+        self.running: list[str] = []  # the apps that are open, when the user began to speak
         self.near: list[str] = []  # names in the window in front, for the speech model
         self.tongue = ""  # the language that was just spoken
         self.unsure = False  # words in another language wait for the user's look, and the task has not had them
         self.numbers: list[dict] = []  # the controls that show a number now
+        self.doubt: tuple[str, str] | None = None  # a word that was heard, and the app that was perhaps meant
+        self.ready = voice.Ready()
         self.spot: tuple[tuple[int, int], float] | None = None  # where the mouse was when they began to speak
         self.dictating, self.dictated = False, (0, 0.0)  # and the window and time of the last one
         self.over = 0  # the window that was in front when Sayso was opened
@@ -784,13 +786,14 @@ class App:
 
     def _look_for_names(self) -> None:
         try:
+            self.running = orders.open_names([a[0] for a in self.controls.known_apps()])
             names.known()
             self.near = self._expected()
         except Exception:  # only a help
             note("The names on the screen could not be read", trace=True)
 
-    def _written_down(self, team, wav: bytes) -> str:
-        """The words, with the names in them put right."""
+    def _written_down(self, team, wav: bytes, first: bool = True) -> str:
+        """The words, with the names in them put right. `first`: this is how the sentence begins."""
         if not self.saved["names"]:
             return team.transcribe(wav)
         try:
@@ -798,16 +801,26 @@ class App:
         except Exception:
             apps = []
         mine = names.split(self.saved["words"])
-        text = team.transcribe(wav, names.hints(mine, self.near, apps))
+        text = team.transcribe(wav, names.hints([*mine, *self.running], self.near, apps))
         language = getattr(text, "language", "")
         try:
-            right = names.fix(text, mine, [*self.near, *apps], language in ("", "English"))
+            english, order = language in ("", "English"), not self.dictating
+            right = names.fix(text, mine, [*self.near, *apps], english, order)
+            if english and order and right:
+                right = orders.begun(right, [*self.running, *apps]) if first else right
+                right, doubt = orders.apps_meant(right, [*mine, *apps], self.running)
+                self.doubt = self.doubt or doubt
         except Exception:
             note("The names could not be checked", trace=True)
             return text
         if right != text:
             note(f"names put right: {text} -> {right}")
         return Heard(right, language)
+
+    def _ask_name(self, said: str, during: bool) -> None:
+        """The words with the app that was probably meant. Enter goes on."""
+        heard, name = self.doubt
+        self.ui.send("check_words", text=said, language="", heard=heard, name=name, during=during)
 
     def _learn_names(self, old: str, new: str) -> None:
         """A name the user put right by hand is known from now on."""
@@ -1507,10 +1520,12 @@ class App:
         while not self.closing:
             time.sleep(0.02)
             try:
+                self.ready.keep(self.saved["mic_ready"] and bool(self.keys), self.saved["mic"])
                 self._keys()
             except Exception:  # this thread must live on, or the keys stop working
                 note("Error while watching the keys", trace=True)
                 time.sleep(1)
+        self.ready.close()
 
     _typed_out = False  # not again until the key has been let go
 
@@ -1607,9 +1622,12 @@ class App:
         Returns the words, or what to tell the user when there are none. Both empty means cancelled.
         """
         key = self.saved["dictate_key" if self.dictating else "talk_key"]
-        mic, phrases, words = voice.Microphone(self.saved["mic"]), voice.Phrases(), []
-        mic.start()
-        self.near, self.tongue = [], ""
+        asked = time.monotonic()
+        mic, phrases, words = self.ready.take(), voice.Phrases(), []
+        if not mic:
+            mic = voice.Microphone(self.saved["mic"])
+            mic.start()
+        self.near, self.running, self.tongue, self.doubt = [], [], "", None
         if self.saved["names"]:
             threading.Thread(target=self._look_for_names, daemon=True).start()
         began, loudest = time.monotonic(), 0.0
@@ -1620,21 +1638,26 @@ class App:
             nonlocal hearing
             # Made here: building it takes a moment, which must not count as time the key was held.
             hearing = hearing or self._team("speech")
-            text = self._written_down(hearing, voice.to_wav(sound))
+            for member in hearing.members:
+                member.orders = None if self.dictating else list(self.running)
+            text = self._written_down(hearing, voice.to_wav(sound), not words)
             if text and not dropped.is_set():
                 self.tongue = getattr(text, "language", "") or self.tongue
                 words.append(text)
                 self.ui.send("heard", text=" ".join(words))
-                if not self.dictating:
+                if not self.dictating and not self.doubt:
                     self._open_early(" ".join(words))
 
         try:
             try:
-                self.ui.send("state", s="listening")
+                listening = 0.0
                 while not self.closing and not self.stop.is_set():
                     time.sleep(0.05)
                     self._esc_twice()
                     sound = mic.read()
+                    if not listening and (mic.awake or time.monotonic() - asked > 0.8):  # not before it hears: the first word would be lost
+                        listening = time.monotonic() - asked
+                        self.ui.send("state", s="listening")
                     loudest = max(loudest, voice.loudness(sound))
                     phrase = phrases.feed(sound)
                     if phrase:
@@ -1644,6 +1667,11 @@ class App:
                             or time.monotonic() - began > 90):
                         break
                 lasted = time.monotonic() - began
+                # People let go of the key while the last word is still on its way.
+                while held and phrases.level > 220 and phrases.silence < 0.1 and time.monotonic() - began - lasted < 0.3 and not self.stop.is_set():
+                    time.sleep(0.05)
+                    if phrase := phrases.feed(mic.read()):
+                        jobs.append(pool.submit(write, phrase))
                 self._release = held and winio.key_down(key)  # it ended some other way
             finally:
                 self.mic.clear()
@@ -1654,7 +1682,7 @@ class App:
                 problem = ("Hold the key while you speak, then let go." if held else
                            "That was too short. Press the microphone, speak, then press Stop.")
             else:
-                note(f"microphone: {mic.name}, loudest {loudest:.0f}")
+                note(f"microphone: {mic.name}, loudest {loudest:.0f}, on after {listening * 1000:.0f} ms")
                 if lasted >= 1 and loudest < voice.SILENT:
                     problem = CHOSEN_SILENT.format(mic.name) if mic.name and mic.name == self.saved["mic"] else NO_SOUND
                     note("The microphone sent no sound")
@@ -1699,6 +1727,9 @@ class App:
                 if said and (tongue := self._another_language(said)):
                     self.unsure = True
                     self.ui.send("check_words", text=said, language=tongue, during=True)
+                elif said and self.doubt:
+                    self.unsure = True
+                    self._ask_name(said, True)
                 elif said:
                     self.ui.send("spoken", text=said)
                     self.resume.put(said)
@@ -1713,6 +1744,8 @@ class App:
                 self.ui.send("state", s="ready")
             elif said and (tongue := self._another_language(said)):
                 self.ui.send("check_words", text=said, language=tongue, during=False)
+            elif said and self.doubt:
+                self._ask_name(said, False)
             elif said:
                 self.ui.send("spoken", text=said)
                 self.ui.send("task", text=said)  # the interface starts it with the current settings
