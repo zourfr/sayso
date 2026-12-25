@@ -10,9 +10,9 @@ A free, open-source AI assistant for Windows 10 and 11, by Zour.
 
 [**Download**](https://github.com/zourfr/sayso/releases/latest) · [Guide](docs/GUIDE.md) · [Privacy](docs/PRIVACY.md) · [Changelog](CHANGELOG.md)
 
-[<img src="docs/pictures/intro.jpg" width="820" alt="Watch the Sayso introduction video, 52 seconds, with music">](https://github.com/zourfr/sayso/raw/main/docs/intro.mp4)
+https://github.com/user-attachments/assets/b9896353-ea8b-4ad1-a473-31a6c4ce36f3
 
-[**Get the video**](https://github.com/zourfr/sayso/raw/main/docs/intro.mp4) (52 seconds, with music, 9 MB download). The scenes are made for the film, and shortened.
+52 seconds, with music. The scenes are made for the film, and shortened. Not playing? [Download it](https://github.com/zourfr/sayso/raw/main/docs/intro.mp4).
 
 </div>
 
