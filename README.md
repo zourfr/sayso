@@ -12,7 +12,7 @@ A free, open-source AI assistant for Windows 10 and 11, by Zour.
 
 https://github.com/user-attachments/assets/b9896353-ea8b-4ad1-a473-31a6c4ce36f3
 
-52 seconds, with music. The scenes are made for the film, and shortened. Not playing? [Download it](https://github.com/zourfr/sayso/raw/main/docs/intro.mp4).
+52 seconds, with music. The scenes are made for the film, and shortened. Won't play? Reload the page and press play again, or [download it](https://github.com/zourfr/sayso/raw/main/docs/intro.mp4).
 
 </div>
 
