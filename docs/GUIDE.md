@@ -30,9 +30,15 @@ In **Settings > Memory** you can add notes for apps and sites, one per line, suc
   listening after a short silence. If that comes too soon, choose a longer one in Settings > Voice.
 - To speak at once, turn on **Keep the microphone ready** in Settings > Voice. The microphone then stays on, and Windows shows
   that it is in use.
-- "Did you mean Claude?" means that an app's name was not clear. Press Enter if it is right, or type the right word.
+- "Did you mean Claude?" means that the name of an app or a friend was not clear. Press Enter if it is right, or type the right
+  word. Sayso remembers it and doesn't ask again.
+- When it did the wrong thing, say `no, I meant Brave`, `I said 10 minutes` or `I said close Claude` within three minutes. Sayso
+  takes the wrong step back if it can, and does the right one. An app that was opened stays open.
 - What it heard is shown under the bar. Click it to fix a word, then press Enter.
-- Put names you say often in **My words** (Settings > Voice).
+- **Check my voice** (Settings > Voice): read ten short sentences aloud. Sayso learns the names it hears wrong, and tells you when
+  another microphone hears you more clearly. It takes about a minute and up to ten requests of your speech service.
+- Put names you say often in **My words** (Settings > Voice), one on each line. A line such as `glow = Claude` means: when you hear
+  "glow", I mean Claude. Sayso adds these lines when you correct it. Delete a line to make it forget.
 - Speaking another language: Sayso shows what it heard first, so you can correct it.
 - While it works, move the mouse or start talking and it waits. Say what should change: `not that one, the blue one`.
 - Undo the last task: `undo that`.

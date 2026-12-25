@@ -2,6 +2,20 @@
 
 Newest first.
 
+## 1.2.0
+
+Learns how you speak:
+
+- Correct a misheard name once, or press Enter on "Did you mean Claude?", and Sayso stops asking. It keeps the pair in My words
+  as `glow = Claude`, where you can change or remove it. Ordinary sentences and dictated text keep their words.
+- "Message Meera" finds Mira. A friend's name is compared by its sound with the people in My words and in the list of chats. A
+  guess is asked first, and sending still asks. Friends you wrote to are added to My words when past tasks are kept.
+- "No, I meant Brave" right after a task does it again with Brave. It also works for numbers and times ("I meant 7 pm"), names of
+  people, and a new order ("I said close Claude"). The wrong step is taken back first when it can be undone. An app that was
+  opened stays open.
+- Check my voice, in Settings > Voice: read ten sentences aloud. Sayso learns the names it hears wrong and tells you when another
+  microphone hears you more clearly.
+
 ## 1.1.1
 
 Hears you better:

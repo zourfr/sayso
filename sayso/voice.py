@@ -275,6 +275,37 @@ class Ready:
                 pass
 
 
+def clearness(pcm: bytes) -> float:
+    """How far the voice stands out from the room: its loud moments against the quiet ones. 0 when nobody can be heard."""
+    level = sorted(v for i in range(0, len(pcm), RATE // 5) if (v := loudness(pcm[i:i + RATE // 5])) > 0)
+    return level[len(level) * 9 // 10] / max(level[len(level) // 10], 15.0) if level and level[len(level) * 9 // 10] > 220 else 0.0
+
+
+class Others:
+    """The other real microphones, listening to the same sentence, to see which one hears the user best."""
+
+    def __init__(self, besides: str) -> None:
+        self._open: list[tuple[_Input, bytearray]] = []
+        for name in [n for n in microphones() if n != besides and not _MADE_UP.search(n)][:3]:
+            one = _Input(name)
+            try:
+                one.start()
+            except OSError:
+                continue
+            self._open.append((one, bytearray()))
+
+    def read(self) -> None:
+        for one, sound in self._open:
+            sound += one.read()
+
+    def stop(self) -> dict[str, float]:
+        """How clear the voice was in each."""
+        for one, sound in self._open:
+            sound += one.stop()
+        heard, self._open = {one.name: clearness(bytes(sound)) for one, sound in self._open}, []
+        return heard
+
+
 class Phrases:
     """Gives back each phrase when the speaker pauses, so words can appear while they still talk."""
 

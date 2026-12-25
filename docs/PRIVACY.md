@@ -11,7 +11,7 @@ Only when a request needs AI:
 | What you typed or said | With each AI task |
 | Pictures of your screen, and the names of buttons and fields | At each step of a task and in Show me |
 | Your standing instructions, what you asked Sayso to remember, notes for apps, saved texts, reminders, plans and how-tos | Along with tasks |
-| Recording of your voice, plus likely names (your words, names on screen, open and installed apps) | When you speak or dictate |
+| Recording of your voice, plus likely names (your words, names on screen, open and installed apps) | When you speak, dictate or check your voice |
 | The text of a page | When you ask about it, study it or ask Sayso to learn from it |
 | Selected text | When you use Fix, Shorter, Translate or Explain (no picture) |
 | The step it is about to take | For the safety check |
@@ -60,15 +60,16 @@ Settings and history are in `%LOCALAPPDATA%\Sayso`:
 
 | File | What is in it |
 | --- | --- |
-| `settings.json` | Settings, instructions, app notes, routines, recent tasks, reminders, plans, what you asked it to remember, how-tos, saved texts, screen notes, your words, window layouts, never-touch and always-allowed lists, known task steps (with words typed), key use counts |
+| `settings.json` | Settings, instructions, app notes, routines, recent tasks, reminders, plans, what you asked it to remember, how-tos, saved texts, screen notes, your words (names you gave or corrected, friends you wrote to, and what is heard instead of them), window layouts, never-touch and always-allowed lists, known task steps (with words typed), key use counts |
 | `log.txt`, `log.txt.1` | Time, your task, each step, the model used and errors. No keys and no screen pictures. Text Sayso types is noted only by length. About 200 KB at most |
 | `history.json` | Past tasks with answers and steps. You can turn this off or clear it |
 | `crash.txt` | Details if Sayso had to close |
 
 - **Keys and the ChatGPT sign-in** are in Windows Credential Manager, not in these files.
-- **The microphone** is only on while you hold a key, after you press the microphone button, or during the check-up. With
-  "Keep the microphone ready" (off by default) it stays on. The last half second is kept in memory only, and is sent only when
-  you press the key.
+- **The microphone** is only on while you hold a key, after you press the microphone button, or during the check-up and the
+  voice check. The voice check also listens to your other microphones during the first sentence, to compare them on your PC.
+  With "Keep the microphone ready" (off by default) it stays on. The last half second is kept in memory only, and is sent only
+  when you press the key.
 - **The setup file** from `save my setup` is a plain file in Documents. It holds routines, plans, saved texts, app notes, your
   instructions and what you asked Sayso to remember. It holds no keys.
 - **Clipboard history** is off by default and kept only in memory, until Sayso closes.

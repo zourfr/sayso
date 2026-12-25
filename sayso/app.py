@@ -20,7 +20,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import extras  # first: it loads the do_ files
-from . import blanks, complete, day, direct, do_facts, do_files, early, edits, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, undo, updates, vault, voice, watched, winio
+from . import blanks, complete, day, direct, do_facts, do_files, early, edits, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, undo, updates, voicecheck, vault, voice, watched, winio
 from .board import Board
 from .commands import Command, describe, parse, verb_of
 from .agent import EVERY, Agent, Interrupted, Plan, Stopped
@@ -36,15 +36,17 @@ from .reminders import Reminders
 from .ollama import GOOD, Ollama, catalog
 from .services import NOKEY, Chat, Team, check_address, service_of
 
+MEANT_SECONDS = 180  # how long "no, I meant ..." is about the last task
 REMEMBER_SECONDS = 900  # how long "it" can still mean the last task
 PAUSE_SECONDS = 600
 TURBO_SECONDS = 3600  # then it is Auto again
 AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
 
 # Shown once after an update, with the version it belongs to.
-NEWS = "1.1.1", ("Sayso 1.1.1 hears you better\n\n"
-                 "“Close clause” now closes Claude. When a name isn’t clear, Sayso asks before it starts.\n\n"
-                 "Wait until you see that it listens, then speak. To speak at once, turn on “Keep the microphone ready” in Settings > Voice.")
+NEWS = "1.2.0", ("Sayso 1.2.0 learns how you speak\n\n"
+                 "Correct a name once, or press Enter on “Did you mean Claude?”, and Sayso stops asking.\n\n"
+                 "When it does the wrong thing, say “No, I meant Brave”.\n\n"
+                 "In Settings > Voice, press “Check my voice” and read ten sentences. Sayso learns the names it hears wrong.")
 
 NO_MIC = ("I can't use the microphone. Check that one is plugged in, and in Windows Settings > "
           "Privacy & security > Microphone, let desktop apps use it.")
@@ -169,7 +171,12 @@ class App:
         self.tongue = ""  # the language that was just spoken
         self.unsure = False  # words in another language wait for the user's look, and the task has not had them
         self.numbers: list[dict] = []  # the controls that show a number now
-        self.doubt: tuple[str, str] | None = None  # a word that was heard, and the app that was perhaps meant
+        self.doubt: tuple[str, str] | None = None  # a word that was heard, and the app or person that was perhaps meant
+        self.asked: tuple[str, str, str] | None = None  # the same while the user is asked, with the whole sentence
+        self.heard = self.voiced = ""  # what was just heard; the last request, when it was spoken
+        self.back = False  # whether the last task can be taken back
+        self.ended = float("-inf")  # when it ended
+        self.rows: list[str] = []  # what the list of chats showed
         self.ready = voice.Ready()
         self.spot: tuple[tuple[int, int], float] | None = None  # where the mouse was when they began to speak
         self.dictating, self.dictated = False, (0, 0.0)  # and the window and time of the last one
@@ -320,6 +327,10 @@ class App:
                 self.reminders.answer(m["id"], m["what"])
         elif kind == "checkup":
             threading.Thread(target=self._checkup, daemon=True).start()
+        elif kind == "voice_check":
+            threading.Thread(target=self._voice_check, daemon=True).start()
+        elif kind == "voice_stop":
+            self.checking.clear()
         elif kind == "run":
             self._learn_names(m.get("fixed", ""), m["task"])
             self.start(m["task"], m["mode"], m.get("follow", False), m.get("fresh", False), m.get("values"))
@@ -689,9 +700,14 @@ class App:
         elif kind not in front.casefold():
             return ""  # “them” is only clear in the chat in front
         try:
-            there = self._chat(agent, steps, want.who, message.JUMP.get(kind, "")) if want.who else self._open_chat(agent)
+            jump = message.JUMP.get(kind, "")
+            there = self._chat(agent, steps, want.who, jump) if want.who else self._open_chat(agent)
+            if want.who and not there and not agent.refused and (like := self._sounds_like(agent, want.who)):
+                there = self._chat(agent, steps, like, jump)
             if agent.refused:
                 return agent.refused[0]
+            if there and want.who and self.saved["names"] and self.saved["history"]:
+                self._know(self._open_chat(agent) or there)  # heard right the next time
             if there and not text:
                 agent.ok = True
                 return f"The chat with {there} is open."
@@ -706,6 +722,18 @@ class App:
         agent.ok = False
         agent.history.append(f"(“{app}” is open. {'The chat with ' + there + ' is open too.' if there else 'I could not find the chat with ' + (want.who or 'them') + '.'}{' The text to send is: ' + text if text else ''}{'. It is typed into the box already, but not sent' if agent.did and agent.did[-1][0].verb == 'type' and agent.did[-1][0].text == text else ''})")
         return ""
+
+    def _sounds_like(self, agent: Agent, who: str) -> str:
+        """Somebody in the list of chats, or written to before, whose name sounds like this one. The user says whether it is them."""
+        rows = [r for r in self.rows if "direct message" in r.casefold()] or self.rows
+        have = {names.key(a[0]) for a in self.controls.known_apps()}
+        people = [n for n in (*map(message.person, rows), *names.split(self.saved["words"])) if 1 < len(n) <= 40 and names.key(n) not in have]
+        r, name = names.nearest(who, list(dict.fromkeys(people)))
+        if r < 0.5 or name.casefold() == who.casefold() or not self.confirm(f"Open the chat with {name}", f"I can't find “{who}”, and {name} sounds like it"):
+            return ""
+        if self.saved["names"]:
+            self._know(name, who)
+        return name
 
     def _open_chat(self, agent: Agent) -> str:
         """Who the chat in front is with, when its box to type in has the keyboard."""
@@ -740,6 +768,7 @@ class App:
                     return name
             return ""
         first = rows()
+        self.rows = [e["name"] for e in first]
         if field() and message.shows(who, winio.window_title(agent.hwnd), field()):
             return who  # it is open already
         if there := go([e for e in first if re.search(r"direct message", e["name"], re.I)] if jump == "ctrl+k" and any("direct message" in e["name"].casefold() for e in first) else first if not jump else []):
@@ -800,16 +829,18 @@ class App:
             apps = [a[0] for a in self.controls.known_apps()]
         except Exception:
             apps = []
-        mine = names.split(self.saved["words"])
+        mine, taught = names.split(self.saved["words"]), names.taught(self.saved["words"])
         text = team.transcribe(wav, names.hints([*mine, *self.running], self.near, apps))
         language = getattr(text, "language", "")
         try:
             english, order = language in ("", "English"), not self.dictating
-            right = names.fix(text, mine, [*self.near, *apps], english, order)
+            right = names.fix(text, mine, [*self.near, *apps], english, order, taught)
             if english and order and right:
                 right = orders.begun(right, [*self.running, *apps]) if first else right
-                right, doubt = orders.apps_meant(right, [*mine, *apps], self.running)
-                self.doubt = self.doubt or doubt
+                right, doubt = orders.apps_meant(right, apps, self.running, taught)
+                have = {names.key(a) for a in apps}
+                right, who = orders.people_meant(right, [n for n in mine if names.key(n) not in have], taught, not doubt)
+                self.doubt = self.doubt or doubt or who
         except Exception:
             note("The names could not be checked", trace=True)
             return text
@@ -818,18 +849,47 @@ class App:
         return Heard(right, language)
 
     def _ask_name(self, said: str, during: bool) -> None:
-        """The words with the app that was probably meant. Enter goes on."""
+        """The words with the app or person that was probably meant. Enter goes on."""
         heard, name = self.doubt
+        self.asked = heard, name, said
         self.ui.send("check_words", text=said, language="", heard=heard, name=name, during=during)
 
     def _learn_names(self, old: str, new: str) -> None:
         """A name the user put right by hand is known from now on."""
-        if not old or not new or not self.saved["names"]:
+        asked, self.asked = self.asked, None
+        if not new or not self.saved["names"]:
             return
-        mine = names.split(self.saved["words"])
-        if more := [n for n in names.corrected(old, new) if n not in mine]:
-            self.saved.set("words", "\n".join([*mine, *more])[:2000])
-            self.ui.send("words", text=self.saved["words"])
+        if asked:  # "Did you mean Claude?"
+            heard, name, said = asked
+            if new.strip() == said.strip():
+                self._know(name, heard)
+            for was, now in names.swapped(said, new):
+                if names.key(was) == names.key(name):
+                    self._know(now, "" if names.key(now) == names.key(heard) else heard)  # what it heard was right: no more questions about it
+            return
+        for heard, name in names.corrected(old, new) if old else ():
+            self._know(name, heard)
+
+    def _know(self, name: str, heard: str = "") -> bool:
+        """Keeps a name in My words, and what is heard instead of it as "glow = Claude". Whether that is new."""
+        words = self.saved["words"]
+        mine = names.split(words)
+        try:
+            apps = [a[0] for a in self.controls.known_apps()]
+        except Exception:
+            apps = []
+        if heard and not orders.teachable(heard, name, [*mine, *apps]):
+            heard = ""
+        if re.search(r"[=,;\n]", name) or len(names.key(name)) < 2 or (names.taught(words).get(names.key(heard)) == name if heard else name in mine):
+            return False
+        lines = [line for line in words.splitlines() if line.strip() and not (heard and names.key(heard) in names.taught(line))]
+        text = "\n".join([*lines, f"{heard} = {name}" if heard else name])
+        if len(text) > 4000:
+            return False
+        self.saved.set("words", text)
+        self.ui.send("words", text=text)
+        note(f"learned: {heard} = {name}" if heard else f"learned: {name}")
+        return True
 
     def _another_language(self, text: str) -> str:
         """The language to warn about: another than English, which the user has not said is fine."""
@@ -1205,6 +1265,111 @@ class App:
             team.close()
         return f"{mic.name}: I heard “{said[:80]}”" if said else f"{mic.name} sends sound, but I heard no words. Speak up, or come closer."
 
+    def _voice_check(self) -> None:
+        """The user reads ten sentences. Names that are heard wrong are learned, and another microphone is suggested when it hears them better."""
+        with self.lock:
+            if self.busy:
+                self.ui.send("voice_done", text="I'm busy with a task. Try again when it's done.", mic="")
+                return
+            self.busy = True
+            self.checking.set()
+        text, better, missed = "", "", 0
+        team = pool = None
+        mic, others = voice.Microphone(self.saved["mic"]), None
+
+        def write(n: int, line: str, own: list[str], sound: bytes) -> tuple[str, list]:
+            self.doubt = None
+            got = self._written_down(team, voice.to_wav(sound))
+            how, lessons = voicecheck.judge(line, own, str(got), self.doubt)
+            self.doubt = None
+            new = [(heard, name) for heard, name in lessons if self.saved["names"] and self._know(name, heard)
+                   and names.taught(self.saved["words"]).get(names.key(heard)) == name]
+            says = {"right": "", "nothing": "I heard no words"}.get(how, f"I heard “{got}”")
+            if new:
+                says = "Learned: " + ", ".join(f"“{heard}” means {name}" for heard, name in new)
+            self.ui.send("voice_mark", n=n, state="ok" if how == "right" or new else "bad", text=says)
+            return how, new
+
+        try:
+            self.ready.close()
+            apps = [a[0] for a in self.controls.known_apps()]
+            used = [n for n in dict.fromkeys([*orders.open_names(apps), *(a for a in apps if any(names.key(a) in names.key(r) for r in self.saved["recent"]))]) if n != "Sayso"]
+            have = {names.key(a) for a in apps}
+            lines = voicecheck.sentences(used, [n for n in names.split(self.saved["words"]) if names.key(n) not in have][::-1])
+            self.near, self.running = [], list(dict.fromkeys(n for _, own in lines for n in own))
+            team, pool, jobs = self._team("speech"), ThreadPoolExecutor(1), []
+            for member in team.members:
+                member.orders = list(self.running)
+            mic.start()
+            for n, (line, own) in enumerate(lines, 1):
+                self.ui.send("voice_line", n=n, of=len(lines), text=line)
+                phrases, began, sound, whole = voice.Phrases(0.8), time.monotonic(), b"", b""
+                while self.checking.is_set() and not self.closing and not sound:
+                    time.sleep(0.05)
+                    piece = mic.read()
+                    if n == 1:
+                        whole += piece
+                        if mic.name and not others:
+                            others = voice.Others(mic.name)
+                        elif others:
+                            others.read()
+                    sound = phrases.feed(piece)
+                    self.ui.send("check_level", v=min(1.0, phrases.level / 6000))
+                    waited = time.monotonic() - began
+                    if waited > (20 if phrases.silence or phrases._spoken else 10):
+                        sound = phrases.rest()
+                        break
+                if n == 1 and others:
+                    mine = voice.clearness(whole)
+                    better = max(((v, name) for name, v in others.stop().items() if v > max(mine * 1.5, 3)), default=(0, ""))[1]
+                    note(f"voice check: {mic.name} {mine:.1f}, better: {better or 'none'}")
+                if not self.checking.is_set() or self.closing:
+                    break
+                missed = 0 if sound else missed + 1
+                if sound:
+                    jobs.append(pool.submit(write, n, line, own, sound))
+                else:
+                    self.ui.send("voice_mark", n=n, state="bad", text="I heard nothing")
+                if missed == 2:
+                    break
+                if failed := next((j.exception() for j in jobs if j.done() and j.exception()), None):
+                    raise failed
+            stopped = not self.checking.is_set()
+            while not stopped and not all(j.done() for j in jobs):
+                time.sleep(0.05)
+                stopped = not self.checking.is_set()
+            done = [job.result() for job in jobs if job.done()]  # in the order they were read
+            right, learned = sum(how == "right" for how, _ in done), [x for _, new in done for x in new]
+            text = ("" if stopped and not done else NO_SOUND if missed == 2 and not done else
+                    f"{right} of {len(lines) if not stopped and missed < 2 else len(done)} were right."
+                    + (f" I learned {len(learned)} name{'s' * (len(learned) != 1)}. You can see and change them under My words." if learned else "")
+                    + (" I stopped, because I heard nothing twice." if missed == 2 else ""))
+            if better:
+                text += f" {better} hears you more clearly than {mic.name}."
+        except ModelError as exc:
+            text = str(exc)
+        except OSError:
+            text = NO_MIC
+        except Exception:
+            note("Error in the voice check", trace=True)
+            text = WRONG
+        finally:
+            for one in (others, mic):
+                try:
+                    if one and getattr(one, "_open", None) is not None:
+                        one.stop()
+                except OSError:
+                    pass
+            if pool:
+                pool.shutdown(wait=False, cancel_futures=True)
+            if team:
+                self._count(team)
+                team.close()
+            with self.lock:
+                self.busy = False
+            self.checking.clear()
+            self.ui.send("voice_done", text=text.strip(), mic=better)
+
     # -- tasks
     def _named(self, find, words: str) -> tuple[str, str] | None:
         """An app that may be opened without asking a model, found by early.py."""
@@ -1247,10 +1412,18 @@ class App:
             return
         if not self.snip and self._watching(task):
             return
+        if not self.busy and re.fullmatch(r"(?:please )?(?:check|test) my voice|(?:open |start )?(?:the |a )?voice (?:check|test)", task.strip(" .!"), re.I):
+            self.ui.send("state", s="ready")
+            self.ui.send("voice_open")
+            return
         if snip.asked(task) and not self.busy:
             self.ui.send("state", s="ready")  # the bar thinks a task began
             self.ui.send("snip")
             return
+        spoken = bool(task) and task == self.heard
+        redo = None if self.busy or follow or self.snip or self.outcomes is not None else self._meant(task)
+        if redo:
+            task = redo
         asks = not self.busy and not follow and self.outcomes is None and not self.snip  # with a picture, all words are about it
         if not self.busy and not self.snip and (say := self._switch(task)):
             self.result(say, ok=True)
@@ -1291,11 +1464,29 @@ class App:
             self.steps, self.did, self.logged, self.unshown, self.who = [], [], 0, None, ""
             self.unsure = False
             self._said()  # left over from before
+            takes, self.back = bool(redo) and self.back, False
         if not self.snip and not edits.job_of(task) and not undo.asked(task) and self.outcomes is None:  # next time something else is selected
             self.last = task
+            self.voiced = task if spoken else ""
             self.saved.remember(task)
             self.lists()
-        threading.Thread(target=self._work, args=(task, mode, follow, fresh, steps), daemon=True).start()
+        threading.Thread(target=self._work, args=(task, mode, follow, fresh, steps, takes), daemon=True).start()
+
+    def _meant(self, said: str) -> str:
+        """"No, I meant Brave" right after a request is that request again, with Brave."""
+        if not self.last or time.monotonic() - self.ended > MEANT_SECONDS:
+            return ""
+        try:
+            apps = [a[0] for a in self.controls.known_apps()]
+        except Exception:
+            apps = []
+        if not (found := orders.instead(self.last, said, [*apps, *names.split(self.saved["words"])])):
+            return ""
+        task, heard, name = found
+        if heard and self.saved["names"] and self.last == self.voiced and names._alike(names.sound(heard), names.sound(name)) >= 0.4 and not any(map(str.isdigit, name)):
+            self._know(name, heard)  # it was misheard, and not only changed
+        note(f"meant: {task}")
+        return task
 
     def before(self) -> str:
         self.past = [p for p in self.past if time.monotonic() - p[0] < REMEMBER_SECONDS][-4:]
@@ -1396,10 +1587,10 @@ class App:
             self.saved.set("language", language)  # what the Translate button offers from now on
         return agent.edit(what, language)
 
-    def _work(self, task: str, mode: str, follow: bool = False, fresh: bool = False, steps: str = "") -> None:
+    def _work(self, task: str, mode: str, follow: bool = False, fresh: bool = False, steps: str = "", takes: bool = False) -> None:
         """Asks as little as possible: first what the PC can do alone, then what is known already, then the model.
 
-        `fresh`: the way it is known is not what the user wants, so it is forgotten and planned again."""
+        `fresh`: the way it is known is not what the user wants, so it is forgotten and planned again. `takes`: the last task was a misunderstanding, so it is taken back first."""
         time.sleep(0.25)  # the interface is giving the keyboard back to the user's app
         previewed, agent, ok, how = False, None, False, ""
         back = False  # whether this task can be undone
@@ -1426,6 +1617,8 @@ class App:
                 agent.hands = agent.along = Quiet(self.stop, self.controls, self.over if winio.is_ours(front) and self.over else front)
             self._calm(agent)  # it may have been switched off a moment ago
             self.plan = None
+            if takes and acts:
+                note(self._undo(mode)[0])
             alone, text = acts and not follow, ""
             if picture:
                 text, alone = self._about(agent, picture, steps), False
@@ -1473,7 +1666,8 @@ class App:
             if not self.stop.is_set():  # stopping closes the connection under a reply, which is no fault
                 note("Error during the task", trace=True)
         finally:
-            back = undo.end([d[0].verb for d in getattr(agent, "did", [])])
+            self.ended = time.monotonic()
+            back = self.back = undo.end([d[0].verb for d in getattr(agent, "did", [])])
             if self.model:
                 self.model.close()
                 self._count(self.model)
@@ -1627,7 +1821,7 @@ class App:
         if not mic:
             mic = voice.Microphone(self.saved["mic"])
             mic.start()
-        self.near, self.running, self.tongue, self.doubt = [], [], "", None
+        self.near, self.running, self.tongue, self.doubt, self.asked = [], [], "", None, None
         if self.saved["names"]:
             threading.Thread(target=self._look_for_names, daemon=True).start()
         began, loudest = time.monotonic(), 0.0
@@ -1719,6 +1913,7 @@ class App:
     def _heard(self, agent: Agent | None, said: str, problem: str) -> None:
         if said:
             note(f"heard: {said}")
+            self.heard = said
         with self.lock:
             self.talking = False
             if agent and self.agent is agent:  # the task is still going

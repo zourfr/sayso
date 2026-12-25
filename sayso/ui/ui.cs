@@ -352,7 +352,7 @@ public static partial class Ui {
   static void Resize(double width) {
     Get<Grid>(pill, "Pill").BeginAnimation(FrameworkElement.WidthProperty, To(width, 220, Out));
   }
-  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
+  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "VoiceCheck", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
   static string shown = ""; // the open card
   static bool On(string card) { return shown == card; }
   static bool fresh; // the card just opened, so its height has nothing to ease from
@@ -362,6 +362,7 @@ public static partial class Ui {
     if (which != "Blanks" && state != "listening") blankTask = ""; // closed: what is said next is a new request
     string was = shown;
     if (which == "" && was == "") return;
+    if (was == "VoiceCheck" && which != "VoiceCheck" && reading) { VoiceIs(false); Send("t", "voice_stop"); }
     if (was == "SnipCard" && which != "SnipCard" && state == "ready") Unsnip(false);
     var card = Get<Grid>(pill, "Card");
     var scale = Get<ScaleTransform>(pill, "CardScale");
@@ -398,7 +399,7 @@ public static partial class Ui {
     if (was != which) { Deal(which, was); Pose(); }
   }
   // Lays out what is on the card one after the other.
-  static readonly string[] Under = { "Modes", "History", "Checkup" }; // cards that open from the settings
+  static readonly string[] Under = { "Modes", "History", "Checkup", "VoiceCheck" }; // cards that open from the settings
   static void Deal(string which, string was) {
     // Deeper comes in from the right, back from the left. Everything else from below.
     int side = was == "Settings" && Array.IndexOf(Under, which) >= 0 ? 22 : which == "Settings" && Array.IndexOf(Under, was) >= 0 ? -22 : 0;
@@ -1038,6 +1039,11 @@ public static partial class Ui {
     Get<Grid>(pill, "Status").MouseLeftButtonUp += delegate { ToggleSteps(); };
     var copy = Get<Button>(pill, "Copy");
     copy.Click += delegate { Copied(copy, Get<TextBlock>(pill, "ResultText").Text); };
+    Get<Button>(pill, "OpenVoice").Click += delegate { OpenVoice(); };
+    Get<Button>(pill, "VoiceBack").Click += delegate { Card("Settings"); };
+    Get<Button>(pill, "VoiceGo").Click += delegate { VoicePressed(); };
+    Get<Button>(pill, "VoiceMic").Click += delegate { Keep("mic", better); VoiceSays("Sayso listens to " + better + " from now on."); Show(Get<Button>(pill, "VoiceMic"), false); };
+    Get<Border>(pill, "VoiceBar").Background = Good;
     Get<Button>(pill, "OpenCheck").Click += delegate { CheckUp(); };
     Get<Button>(pill, "CheckAgain").Click += delegate { CheckUp(); };
     Get<Button>(pill, "CheckBack").Click += delegate { Card("Settings"); };
@@ -1161,7 +1167,11 @@ public static partial class Ui {
       case "remind_close": Unremind(S(m, "id")); break;
       case "remind": Remind(S(m, "id"), S(m, "text"), S(m, "when"), S(m, "routine")); break;
       case "check": Check(S(m, "id"), S(m, "name"), S(m, "state"), S(m, "text")); break;
-      case "check_level": CheckLevel(Convert.ToDouble(m["v"])); break;
+      case "check_level": if (reading) VoiceLevel(Convert.ToDouble(m["v"])); else CheckLevel(Convert.ToDouble(m["v"])); break;
+      case "voice_open": State("ready", ""); OpenVoice(); break;
+      case "voice_line": VoiceLine(Convert.ToInt32(m["n"]), Convert.ToInt32(m["of"]), S(m, "text")); break;
+      case "voice_mark": VoiceMark(Convert.ToInt32(m["n"]), S(m, "state") == "ok", S(m, "text")); break;
+      case "voice_done": if (On("VoiceCheck")) VoiceDone(S(m, "text"), S(m, "mic")); break;
       case "checked": Get<Button>(pill, "CheckAgain").IsEnabled = true; break;
       case "teach":
         State("teach", "Your turn");

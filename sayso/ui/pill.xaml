@@ -173,6 +173,28 @@
         </StackPanel>
       </ScrollViewer>
 
+      <StackPanel x:Name="VoiceCheck" Margin="22,18,22,18" Visibility="Collapsed">
+        <DockPanel>
+          <Button x:Name="VoiceBack" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Back" Margin="0,-8,-10,0"/>
+          <TextBlock Text="Voice check" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        </DockPanel>
+        <TextBlock x:Name="VoiceText" FontSize="14" LineHeight="20" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="VoiceRead" Visibility="Collapsed" Margin="0,12,0,4">
+          <TextBlock x:Name="VoiceCount" FontSize="13" Foreground="{DynamicResource Soft}"/>
+          <TextBlock x:Name="VoiceLine" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,3,0,10" AutomationProperties.LiveSetting="Assertive"/>
+          <Border x:Name="VoiceBar" Height="4" CornerRadius="2">
+            <Border.RenderTransform><ScaleTransform x:Name="VoiceLevel" ScaleX="0.02"/></Border.RenderTransform>
+          </Border>
+        </StackPanel>
+        <ScrollViewer x:Name="VoiceRows" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,8,-8,0" Focusable="False">
+          <StackPanel x:Name="VoiceList" Margin="0,0,12,0"/>
+        </ScrollViewer>
+        <WrapPanel Margin="0,14,0,0">
+          <Button x:Name="VoiceGo" Style="{StaticResource Quiet}" Content="Start" Margin="0,0,8,0"/>
+          <Button x:Name="VoiceMic" Style="{StaticResource Quiet}" Visibility="Collapsed"/>
+        </WrapPanel>
+      </StackPanel>
+
       <!-- What will happen, while the user is still typing -->
       <DockPanel x:Name="Ahead" Margin="22,16,18,17" Visibility="Collapsed">
         <Path x:Name="AheadBolt" Data="{StaticResource BoltShape}" Fill="{DynamicResource Bolt}" Width="13" Height="18" Stretch="Uniform" VerticalAlignment="Top" Margin="0,3,13,0" RenderTransformOrigin="0.5,0.5"/>
@@ -306,6 +328,7 @@
             </UniformGrid></Border>
             <TextBlock Text="Microphone" Style="{StaticResource Label}"/>
             <StackPanel x:Name="Mics" Margin="0,5,0,0"/>
+            <Button x:Name="OpenVoice" Style="{StaticResource Quiet}" Content="Check my voice" HorizontalAlignment="Left" Margin="0,12,0,0"/>
             <CheckBox x:Name="MicReady" Style="{StaticResource Check}" Content="Keep the microphone ready" Margin="0,14,0,0"/>
             <TextBlock Text="Catches your first word when you speak at once. The microphone stays on: Sayso keeps the last half second in memory and sends nothing until you press the key." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="32,2,8,0"/>
             <CheckBox x:Name="Early" Style="{StaticResource Check}" Content="Open an app while I'm still speaking" Margin="0,14,0,0"/>
@@ -313,10 +336,10 @@
             <CheckBox x:Name="Names" Style="{StaticResource Check}" Content="Correct names and brands" Margin="0,8,0,0"/>
             <TextBlock Text="My words" Style="{StaticResource Label}"/>
             <Grid Margin="0,9,0,0">
-              <TextBox x:Name="Words" Style="{StaticResource FieldBox}" Height="62" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="My words"/>
-              <TextBlock x:Name="WordsHint" Text="Names I say often, one on each line: Anna, NotTyvox" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Soft}" Margin="13,9,10,0" IsHitTestVisible="False"/>
+              <TextBox x:Name="Words" Style="{StaticResource FieldBox}" Height="62" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="4000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="My words"/>
+              <TextBlock x:Name="WordsHint" Text="Names I say often, one on each line. When one is heard wrong: glow = Claude" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Soft}" Margin="13,9,10,0" IsHitTestVisible="False"/>
             </Grid>
-            <TextBlock Text="Sayso adds a name here when you correct one." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,7,0,0"/>
+            <TextBlock Text="Sayso adds a name here when you correct one, with what it heard." FontSize="13" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,7,0,0"/>
           </StackPanel>
           <StackPanel x:Name="Keys" Visibility="Collapsed">
             <TextBlock Text="Thinking" Style="{StaticResource Label}" Margin="0"/>

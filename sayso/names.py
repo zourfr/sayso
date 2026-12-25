@@ -17,7 +17,7 @@ _JOINS = re.compile(r"[ \-]*(?:& ?)?")  # between two parts of one name there is
 _DIGITS = dict(zip("0123456789", "zero one two three four five six seven eight nine".split()))
 _LITTLE = set("a an the my your his her our their this that all one it i you we no not in on at to for of is are".split())
 _LISTED = {"ListItem", "TreeItem", "TabItem", "DataItem", "Hyperlink", "Text", "Button", "Edit", "Document"}
-_SOUNDS = [(re.compile(a), b) for a, b in (("ph", "f"), ("s?ch|sh", "s"), ("gh(?=t)", ""), ("gh", "g"), ("ck|q", "k"), ("c(?=[eiy])", "s"), ("c", "k"), ("x", "ks"), ("z", "s"),
+_SOUNDS = [(re.compile(a), b) for a, b in (("^kn", "n"), ("ph", "f"), ("s?ch|sh", "s"), ("gh(?=t)", ""), ("gh", "g"), ("ck|q", "k"), ("c(?=[eiy])", "s"), ("c", "k"), ("x", "ks"), ("z", "s"),
                                            ("w", "u"), ("[ae][iy]", "ai"), ("y", "i"), (r"(.)\1+", r"\1"))]
 
 
@@ -68,8 +68,14 @@ def known() -> Known:
 
 
 def split(words: str) -> list[str]:
-    """The user's own list: one on each line, or with commas."""
-    return list(dict.fromkeys(w for w in (" ".join(p.split()) for p in re.split(r"[\n,;]", words)) if w))
+    """The user's own list: one on each line, or with commas. "glow = Claude" is the name Claude."""
+    return list(dict.fromkeys(w for w in (" ".join(p.rpartition("=")[2].split()) for p in re.split(r"[\n,;]", words)) if w))
+
+
+def taught(words: str) -> dict[str, str]:
+    """What is heard wrong again and again, from the lines "glow = Claude": its letters -> the name."""
+    pairs = (p.partition("=") for p in re.split(r"[\n,;]", words) if "=" in p)
+    return {key(heard): " ".join(name.split()) for heard, _, name in pairs if key(heard) and name.strip()}
 
 
 def _own(span: str, parts: list[str], mine: list[str], least: float) -> tuple[float, str]:
@@ -137,8 +143,12 @@ def _ordered(text: str, apps: list[str]) -> str:
     return _ORDER.sub(right, text)
 
 
-def fix(text: str, mine: list[str] = (), near: list[str] = (), english: bool = True, order: bool = True) -> str:
-    """The same words with the names put right. `order`: it is said to Sayso, and not dictated into a letter."""
+def fix(text: str, mine: list[str] = (), near: list[str] = (), english: bool = True, order: bool = True, lessons: dict[str, str] = {}) -> str:
+    """The same words with the names put right. `order`: it is said to Sayso, and not dictated into a letter. `lessons`: see taught()."""
+    k = known()
+    # An ordinary word or another name is only changed where a name must follow (orders.py): "glow in the dark" stays.
+    exact = {key(n) for n in (*mine, *near)}
+    lessons = {h: n for h, n in lessons.items() if h not in exact and h not in k.brands and h not in k.people}
     if english and order:
         text = _ordered(text, [*mine, *near])
     tokens = list(_TOKEN.finditer(text))
@@ -150,7 +160,7 @@ def fix(text: str, mine: list[str] = (), near: list[str] = (), english: bool = T
                 break
             spans.append((text[tokens[i].start():tokens[i + n - 1].end()], [t[0] for t in tokens[i:i + n]]))
         first = i == 0 or bool(re.search(r"[.!?]\s*[\"“']?$", text[:tokens[i].start()]))
-        new, size = "", 1
+        new, size = next(((lessons[key(s)], n) for n, (s, parts) in enumerate(spans, 1) if key(s) in lessons and not all(map(k.plain, parts))), ("", 1))
         for names, least in ((mine, 0.8), (near, 0.87)):
             if not new:
                 (_, new), size = max(((_own(span, parts, names, least), n) for n, (span, parts) in enumerate(spans[:3], 1)), key=lambda x: x[0][0], default=((0, ""), 1))
@@ -188,8 +198,24 @@ def hints(mine: list[str], near: list[str], apps: list[str]) -> list[str]:
     return list({key(n): n for n in reversed([*mine, *near, *apps]) if key(n)}.values())[::-1][:MOST]
 
 
-def corrected(old: str, new: str) -> list[str]:
-    """The names a user put right by hand, to know them next time."""
+def swapped(old: str, new: str) -> list[tuple[str, str]]:
+    """Which words of one sentence stand where in the other: ("glow", "Claude")."""
+    a, b = _TOKEN.findall(old), _TOKEN.findall(new)
+    ops = SequenceMatcher(None, [w.casefold() for w in a], [w.casefold() for w in b], autojunk=False).get_opcodes()
+    return [(" ".join(a[i:j]), " ".join(b[x:y])) for what, i, j, x, y in ops if what == "replace"]
+
+
+def nearest(who: str, people: list[str]) -> tuple[float, str]:
+    """The person whose name sounds most like this, and how much. 1 when it can be nobody else."""
+    here, have = sound(who), {n: sound(re.sub(r"\d+", "", n)) for n in people}
+    if part := [n for n in have if len(key(who)) >= 4 and key(who) in key(n)]:
+        return (1.0, part[0]) if len(part) == 1 else (0.0, "")
+    ways = lambda n: {have[n], sound(n.split()[0])}  # "Meera" is Mira Chen as well
+    return max(((_alike(here, w), n) for n in have for w in ways(n) if w[:1] == here[:1] and len(w) >= 3), default=(0.0, ""), key=lambda x: x[0]) if len(here) >= 2 else (0.0, "")
+
+
+def corrected(old: str, new: str) -> list[tuple[str, str]]:
+    """The names a user put right by hand, to know them next time, each with what was heard."""
     k = known()
     a, b = _TOKEN.findall(old), _TOKEN.findall(new)
     found = []
@@ -199,5 +225,5 @@ def corrected(old: str, new: str) -> list[str]:
         for word in b[x:y]:
             strange = not k.plain(word) or x and word[0].isupper()
             if strange and len(word) >= 3 and not any(c.isdigit() for c in word[-4:]) and max(_alike(sound(word), sound(s)) for s in (*a[i:j], "".join(a[i:j]))) >= 0.5:
-                found.append(word)
+                found.append((" ".join(a[i:j]) if y - x == 1 else "", word))
     return found

@@ -99,6 +99,8 @@ class Settings(dict):
                     and all(isinstance(n, int) for n in value["keys"].values()))
         if name == "never":  # apps and sites to leave alone, one on each line or with commas
             return isinstance(value, str) and len(value) <= 1000
+        if name == "words":
+            return isinstance(value, str) and len(value) <= 4000
         if name == "app_notes":
             return isinstance(value, str) and len(value) <= 4000
         if name == "keys":  # their names and order; the keys are in Windows Credential Manager
