@@ -2,6 +2,21 @@
 
 Newest first.
 
+## 1.3.0
+
+Updates itself:
+
+- When a new version is out, press "Update now". Sayso downloads it while you go on working, checks that it is exactly the file
+  published on GitHub, and opens again as the new version. Nothing is downloaded or installed until you press the button.
+- Look yourself with "Check for Sayso updates" or in Settings > General, which now also shows your version. "What version of
+  Sayso do I have?" works too.
+- If an update does not finish, the old version stays and offers it again.
+
+Fixed:
+
+- The card for a new version shows what is new. Before, it showed how to install it.
+- A new version that was found while Sayso was busy is shown afterwards, not a day later.
+
 ## 1.2.0
 
 Learns how you speak:

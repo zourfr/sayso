@@ -179,7 +179,7 @@ public static partial class Ui {
   }
 
   // ---- goodbye. From Settings Sayso comes out of the bar; from the tray it looks out beside the clock.
-  static void Goodbye(bool corner) {
+  static void Goodbye(bool corner, string words = "Bye! See you soon.") {
     if (parting) return;
     parting = true;
     Send("t", "quit"); // what it was doing ends now, not after the show
@@ -197,7 +197,7 @@ public static partial class Ui {
     if (setup != null) setup.Hide();
     double size = corner ? 0.75 : 1;
     int trip = corner ? 320 : 460;
-    Get<TextBlock>(w, "Now").Text = "Bye! See you soon.";
+    Get<TextBlock>(w, "Now").Text = words;
     Fade(w, "Buddy", 1, 90);
     Grow(w, corner ? 0.5 : 0.38, size, trip, Both);
     Fly(w, from, to, trip);

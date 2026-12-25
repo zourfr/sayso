@@ -195,6 +195,27 @@
         </WrapPanel>
       </StackPanel>
 
+      <StackPanel x:Name="News" Margin="22,18,22,18" Visibility="Collapsed">
+        <DockPanel>
+          <Button x:Name="NewsBack" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Close" Margin="0,-8,-10,0"/>
+          <TextBlock x:Name="NewsTitle" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+        <TextBlock x:Name="NewsText" FontSize="14" LineHeight="20" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <ScrollViewer x:Name="NewsScroll" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0,12,-8,0" Focusable="False">
+          <TextBlock x:Name="NewsNotes" FontSize="14" LineHeight="21" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+        </ScrollViewer>
+        <Border x:Name="NewsTrack" Height="6" CornerRadius="3" Background="{DynamicResource Line}" Margin="0,14,0,0" ClipToBounds="True" Visibility="Collapsed">
+          <Border x:Name="NewsBar" CornerRadius="3">
+            <Border.RenderTransform><ScaleTransform x:Name="NewsLevel" ScaleX="0.01"/></Border.RenderTransform>
+          </Border>
+        </Border>
+        <WrapPanel Margin="0,16,0,0">
+          <Button x:Name="NewsGo" Style="{StaticResource Main}" Margin="0,0,8,0"/>
+          <Button x:Name="NewsLater" Style="{StaticResource Quiet}" Margin="0,0,8,0"/>
+          <Button x:Name="NewsPage" Style="{StaticResource Link}" Height="42" Content="On GitHub"/>
+        </WrapPanel>
+      </StackPanel>
+
       <!-- What will happen, while the user is still typing -->
       <DockPanel x:Name="Ahead" Margin="22,16,18,17" Visibility="Collapsed">
         <Path x:Name="AheadBolt" Data="{StaticResource BoltShape}" Fill="{DynamicResource Bolt}" Width="13" Height="18" Stretch="Uniform" VerticalAlignment="Top" Margin="0,3,13,0" RenderTransformOrigin="0.5,0.5"/>
@@ -302,6 +323,10 @@
               <Button x:Name="OpenCheck" Style="{StaticResource Link}" Content="Check that everything works"/>
               <Button x:Name="Quit" Style="{StaticResource Link}" Content="Quit Sayso"/>
             </StackPanel>
+            <DockPanel Margin="0,4,0,0" LastChildFill="False">
+              <TextBlock x:Name="Version" FontSize="13" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
+              <Button x:Name="OpenNews" Style="{StaticResource Link}" Content="Check for updates"/>
+            </DockPanel>
           </StackPanel>
           <StackPanel x:Name="Voice" Visibility="Collapsed">
             <TextBlock Text="Hold to speak" Style="{StaticResource Label}" Margin="0"/>

@@ -40,16 +40,18 @@ result.
 
 For Windows 10 or 11. No administrator rights are needed.
 
-1. Download `Sayso-1.2.0.msi` or `Sayso-1.2.0.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
+1. Download `Sayso-1.3.0.msi` or `Sayso-1.3.0.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
    install the same app.
 2. Run it. It installs for your account only, adds Sayso to the Start menu and opens it.
+
+Later versions come by themselves: Sayso tells you when one is out, and **Update now** downloads, checks and installs it.
 
 **Windows may warn you about an unknown publisher.** That is because the app is not signed: a certificate costs money. Some
 virus scanners are also wary of new, unsigned files. To check that your download is the file from the release, run this in
 PowerShell, in the folder where the file is:
 
 ```powershell
-Get-FileHash .\Sayso-1.2.0.msi -Algorithm SHA256
+Get-FileHash .\Sayso-1.3.0.msi -Algorithm SHA256
 ```
 
 The long code must be the same as the SHA-256 shown on the release page (capital or small letters don't matter). If it is

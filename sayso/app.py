@@ -43,10 +43,13 @@ TURBO_SECONDS = 3600  # then it is Auto again
 AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
 
 # Shown once after an update, with the version it belongs to.
-NEWS = "1.2.0", ("Sayso 1.2.0 learns how you speak\n\n"
-                 "Correct a name once, or press Enter on “Did you mean Claude?”, and Sayso stops asking.\n\n"
-                 "When it does the wrong thing, say “No, I meant Brave”.\n\n"
-                 "In Settings > Voice, press “Check my voice” and read ten sentences. Sayso learns the names it hears wrong.")
+NEWS = "1.3.0", ("Sayso 1.3.0 updates itself\n\n"
+                 "When a new version is out, press “Update now”. Sayso downloads it, checks it, and opens again as the new one.\n\n"
+                 "To look yourself, say “Check for Sayso updates” or open Settings > General.")
+ABOUT_UPDATES = re.compile(r"(?:please |can you |could you )*(?:(?:update|upgrade) (?:sayso|yourself)(?: now)?|(?:check|look) for (?:(?:a |an |any )?(?:new(?:er)? )?sayso (?:updates?|versions?)"
+                           r"|(?:a |an |any )?(?:new(?:er)? )?(?:updates?|versions?) (?:for|of|to) (?:sayso|yourself))|is (?:there|sayso) (?:(?:a |an |any )?(?:new(?:er)? )?(?:sayso )?(?:update|version)"
+                           r"(?: (?:for|of|to) (?:sayso|you))|up to date))(?: please)?", re.I)
+ABOUT_VERSION = re.compile(r"(?:what|which)(?: version of sayso (?:is this|do i have|am i (?:on|using))|(?:'s| is)? (?:your|sayso'?s?) version|(?: sayso)? version are you)", re.I)
 
 NO_MIC = ("I can't use the microphone. Check that one is plugged in, and in Windows Settings > "
           "Privacy & security > Microphone, let desktop apps use it.")
@@ -154,7 +157,10 @@ class App:
         self.planner = None  # the thread that works through a plan
         self.away = self.unasked = False  # nobody is there to say yes; a yes was missing
         self.watched: watched.Watched | None = None  # it has a reader of its own, so it is only made when it is needed
-        self.release = None  # a newer version, once GitHub told of one
+        self.release: dict | None = None  # a newer version, once GitHub told of one
+        self.update: dict = {}  # what the window last heard about it
+        self.no_update = threading.Event()  # ends the download
+        self.leaving: Path | None = None  # the installer that takes over when Sayso has ended
         self.outcomes: list[tuple[str, bool]] | None = None  # while a plan runs: what each step said, and whether it went well
         self.memory = Memory(self.saved)
         self.history = History(self.saved.file.parent, lambda: self.saved["history"])
@@ -223,7 +229,13 @@ class App:
             problem = self.ui.close()
             if problem:
                 note(f"The window reported: {problem[-2000:]}")
-            if ready and not asked and settings.installed():
+            if self.leaving:
+                try:
+                    updates.install(self.leaving)
+                except OSError:
+                    note("The installer could not be started", trace=True)
+                    subprocess.Popen(winio.helper("closed"))
+            elif ready and not asked and settings.installed():
                 subprocess.Popen(winio.helper("closed"))  # the windows ended by themselves, so nothing else can say it
         if not ready:
             raise RuntimeError(f"Sayso's window could not open.\n{problem}")
@@ -233,7 +245,7 @@ class App:
         if kind == "ready":
             opening.done()
             can_autostart = settings.installed()
-            self.ui.send("init", key=bool(self.keys), quiet="--background" in sys.argv, **{**self.saved, **self._lists(), "mode": self.mode()},
+            self.ui.send("init", version=NEWS[0], key=bool(self.keys), quiet="--background" in sys.argv, **{**self.saved, **self._lists(), "mode": self.mode()},
                          can_autostart=can_autostart, autostart=can_autostart and settings.starts_with_windows())
             self.board.restore()
             self.shown.set()
@@ -302,9 +314,23 @@ class App:
         elif kind == "disallow":
             self.saved.set("allowed", [a for a in self.saved["allowed"] if a["shown"] != m["shown"]])
             self.lists()
-        elif kind == "get_update":
-            if self.release:
+        elif kind == "update":
+            what = m["do"]
+            if what == "look":
+                self._ask_for_update()
+            elif what == "stop":
+                self.no_update.set()
+            elif what == "page" and self.release:
                 webbrowser.open(self.release["url"])
+            elif what == "get" and self.release:
+                if not self._can_update():
+                    webbrowser.open(self.release["url"])
+                elif self.update.get("s") != "loading":  # not twice for two clicks
+                    self.no_update.clear()
+                    self._tell_update("loading", show=True)
+                    threading.Thread(target=self._get_update, daemon=True).start()
+            elif what == "install" and self.release:
+                self._install_update()
         elif kind == "history":
             if m.get("remove"):
                 self.history.remove(m["remove"])
@@ -1090,7 +1116,7 @@ class App:
         setup, self.setup = self.setup, None
         if setup and re.fullmatch(r"(?:yes[, ]*)?(?:load|add|take) (?:it|them|that)|yes|ok", task.strip(" .!").casefold()):
             say = about.load(self.saved, setup)
-            self.ui.send("init", key=bool(self.keys), quiet=True, **{**self.saved, **self._lists(), "mode": self.mode()}, can_autostart=settings.installed(),
+            self.ui.send("init", version=NEWS[0], key=bool(self.keys), quiet=True, **{**self.saved, **self._lists(), "mode": self.mode()}, can_autostart=settings.installed(),
                          autostart=settings.installed() and settings.starts_with_windows())
             return say
         if about.loads(task):
@@ -1121,6 +1147,8 @@ class App:
         if re.fullmatch(r"(?:please )?(?:open|show)(?: me)? (?:the )?practice window[.!]?", task.strip(), re.I):
             self.ui.send("practice")
             return "The practice window is open. Nothing in it is saved or sent."
+        if ABOUT_VERSION.fullmatch(task.strip(" .!?")):
+            return f"This is Sayso {NEWS[0]}."
         if say := self.watch.asked(task, front, winio.window_title(front).rpartition(" - ")[2][:40] or "that window"):
             return say
         if (todo := away(task)) and (steps := plans.steps_of(todo)):
@@ -1129,13 +1157,87 @@ class App:
             return f"OK, I'll work through {'these ' + str(len(steps)) + ' things' if len(steps) > 1 else 'it'} without your mouse. What needs a yes waits for you."
         return ""
 
-    def _look_for_update(self) -> None:
-        if not updates.due(self.saved["looked"]):
+    # -- a newer version
+    def _tell_update(self, s: str, text: str = "", show: bool = False, v: float = 0) -> None:
+        """`s`: looking, none, failed, new, loading or ready. `show` opens the card; new and ready always do."""
+        r = self.release or {"version": "", "notes": "", "file": None}
+        self.update = {"s": s, "have": NEWS[0], "version": r["version"], "notes": r["notes"], "text": text, "v": round(v, 3), "can": self._can_update(),
+                       "size": f"{r['file']['size'] / 1e6:.0f} MB" if r["file"] else ""}
+        self.ui.send("update", show=show, **self.update)
+
+    def _can_update(self) -> bool:
+        """Only the installed app can be replaced, and only by a file that can be checked."""
+        return bool(settings.installed() and self.release and self.release["file"])
+
+    def _update_file(self) -> Path:
+        return updates.where(self.saved.file.parent, self.release["version"])
+
+    def _when_free(self) -> bool:
+        """Waits for the end of a task, so the card does not take its place. False when Sayso ends."""
+        while (self.busy or self.outcomes is not None) and not self.closing:
+            time.sleep(0.3)
+        return not self.closing
+
+    def _ask_for_update(self) -> None:
+        if self.update.get("s") in ("looking", "loading"):
+            self.ui.send("update", show=True, **self.update)  # it is at it already
             return
+        self._tell_update("looking", show=True)
+        threading.Thread(target=self._look_for_update, args=(True,), daemon=True).start()
+
+    def _look_for_update(self, asked: bool = False) -> None:
+        tried, text = self.saved["updating"], ""
+        if not asked:
+            if tried:
+                self.saved.set("updating", "")
+            updates.tidy(self.saved.file.parent, NEWS[0])
+            if updates.newer(tried, NEWS[0]):
+                text = f"The update to {tried} didn't finish. Sayso is unchanged."
+            elif not self.keys or not updates.due(self.saved["looked"]):  # who has just begun has enough to read
+                return
         self.saved.set("looked", date.today().isoformat())
-        if (found := updates.look(NEWS[0])) and not self.busy:
-            self.release = found
-            self.ui.send("news", version=found["version"], notes=found["notes"])
+        try:
+            self.release = updates.check(NEWS[0])
+        except updates.Failed as exc:
+            if asked or text:
+                self._tell_update("failed", f"{text} {exc}".strip(), show=True)
+            return
+        if not self.release:
+            if asked:
+                self._tell_update("none")
+        elif asked or self._when_free():
+            there = self._can_update() and updates.good(self._update_file(), self.release["file"])
+            self._tell_update("ready" if there else "new", text)
+
+    def _get_update(self) -> None:
+        last = [0.0]
+
+        def progress(v: float) -> None:
+            if time.monotonic() - last[0] > 0.15:
+                last[0] = time.monotonic()
+                self._tell_update("loading", v=v)
+        try:
+            done = updates.fetch(self.release["file"], self._update_file(), progress, self.no_update)
+        except updates.Failed as exc:
+            note(f"The update could not be downloaded: {exc}")
+            if self._when_free():
+                self._tell_update("new", str(exc))
+            return
+        if self._when_free():
+            self._tell_update("ready" if done else "new")
+
+    def _install_update(self) -> None:
+        with self.lock:
+            if self.busy or self.outcomes is not None:
+                self._tell_update("ready", "I'm still working on something. Try again when it's done.")
+                return
+            if not updates.good(self._update_file(), self.release["file"]):  # it lay on the disk for a while
+                self._tell_update("new", "The download is gone or was changed. Get it again.")
+                return
+            self.saved.set("updating", self.release["version"])
+            self.leaving = self._update_file()
+        note(f"Updating to {self.release['version']}")
+        self.ui.send("restart")
 
     def _open_apps(self) -> set[str]:
         from .do_windows import _windows  # here, as that module needs extras.py to be there first
@@ -1415,6 +1517,10 @@ class App:
         if not self.busy and re.fullmatch(r"(?:please )?(?:check|test) my voice|(?:open |start )?(?:the |a )?voice (?:check|test)", task.strip(" .!"), re.I):
             self.ui.send("state", s="ready")
             self.ui.send("voice_open")
+            return
+        if not self.busy and ABOUT_UPDATES.fullmatch(task.strip(" .!?")):
+            self.ui.send("state", s="ready")
+            self._ask_for_update()
             return
         if snip.asked(task) and not self.busy:
             self.ui.send("state", s="ready")  # the bar thinks a task began

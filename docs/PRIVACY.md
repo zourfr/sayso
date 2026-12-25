@@ -46,7 +46,8 @@ one is busy. To keep tasks on your PC, connect only Ollama or LM Studio. Speakin
 - **Short answers** about people and things: the words you look up go to duckduckgo.com.
 - **Searches, maps and pages:** your web browser opens them, and those sites see them as usual.
 - **Update check:** once a day Sayso asks GitHub for the latest release. GitHub sees your IP address and the name "Sayso".
-  Nothing is downloaded.
+  A new version is downloaded from GitHub only after you press **Update now**. It waits in `%LOCALAPPDATA%\Sayso\update` and is
+  removed after the update.
 
 ## What is blacked out or left out
 

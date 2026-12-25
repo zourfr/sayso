@@ -25,7 +25,7 @@ _SERVICES = [{"id": "gemini", "jobs": list(_JOBS)}, {"id": "openrouter", "jobs":
              {"id": "lmstudio", "jobs": ["tasks", "teach"]}, {"id": "custom", "jobs": ["tasks", "teach"]}]  # in the order they are asked, with what each one does
 DEFAULTS = {**{k: v[0] for k, v in CHOICES.items()}, "place": "center", "speak": False, "instructions": "", "never": "", "or_model": "", "local_model": "", "keys": [], "services": _SERVICES, "mic": "", "board": [], "early": True, "mic_ready": False, "steps": False,
             "reminders": [], "plans": [], "facts": [], "offered": [], "ran": [], "layouts": {}, "clips": False, "howtos": [], "looked": "", "texts": [], "learn": True, "learned": [], "teach": False, "allowed": [], "history": True, "language": "", "usage": {"day": "", "keys": {}}, "speed": {},
-            "routines": [], "recent": [], "words": "", "app_notes": "", "names": True, "trusted": [], "seen": ""}  # seen: the version whose news was shown
+            "routines": [], "recent": [], "words": "", "app_notes": "", "names": True, "trusted": [], "seen": "", "updating": ""}  # seen: the version whose news was shown; updating: the one that is being installed
 _saving = threading.Lock()
 _BEFORE = {"act": ("auto", False), "show": ("plan", False), "teach": ("auto", True)}  # the modes up to version 0.6
 _RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"

@@ -352,13 +352,14 @@ public static partial class Ui {
   static void Resize(double width) {
     Get<Grid>(pill, "Pill").BeginAnimation(FrameworkElement.WidthProperty, To(width, 220, Out));
   }
-  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "VoiceCheck", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
+  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "VoiceCheck", "News", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
   static string shown = ""; // the open card
   static bool On(string card) { return shown == card; }
   static bool fresh; // the card just opened, so its height has nothing to ease from
   static void Card(string which) {
     if (which == "Settings") { Send("t", "mics"); Send("t", "services"); } // microphones come and go
     if (which == "Modes") ModesAsTheyAre();
+    if (which != "News") newsAsked = which == "Settings" && newsAsked;
     if (which != "Blanks" && state != "listening") blankTask = ""; // closed: what is said next is a new request
     string was = shown;
     if (which == "" && was == "") return;
@@ -399,7 +400,7 @@ public static partial class Ui {
     if (was != which) { Deal(which, was); Pose(); }
   }
   // Lays out what is on the card one after the other.
-  static readonly string[] Under = { "Modes", "History", "Checkup", "VoiceCheck" }; // cards that open from the settings
+  static readonly string[] Under = { "Modes", "History", "Checkup", "VoiceCheck", "News" }; // cards that open from the settings
   static void Deal(string which, string was) {
     // Deeper comes in from the right, back from the left. Everything else from below.
     int side = was == "Settings" && Array.IndexOf(Under, which) >= 0 ? 22 : which == "Settings" && Array.IndexOf(Under, was) >= 0 ? -22 : 0;
@@ -949,6 +950,7 @@ public static partial class Ui {
     Get<CheckBox>(pill, "Clips").IsChecked = B(m, "clips");
     Get<CheckBox>(pill, "Autostart").IsChecked = B(m, "autostart");
     Show(Get<CheckBox>(pill, "Autostart"), B(m, "can_autostart"));
+    Get<TextBlock>(pill, "Version").Text = "Sayso " + S(m, "version");
     Get<TextBox>(pill, "Standing").Text = S(m, "instructions");
     Get<TextBox>(pill, "Never").Text = S(m, "never");
     Get<CheckBox>(pill, "Names").IsChecked = B(m, "names");
@@ -1044,6 +1046,7 @@ public static partial class Ui {
     Get<Button>(pill, "VoiceGo").Click += delegate { VoicePressed(); };
     Get<Button>(pill, "VoiceMic").Click += delegate { Keep("mic", better); VoiceSays("Sayso listens to " + better + " from now on."); Show(Get<Button>(pill, "VoiceMic"), false); };
     Get<Border>(pill, "VoiceBar").Background = Good;
+    BuildNews();
     Get<Button>(pill, "OpenCheck").Click += delegate { CheckUp(); };
     Get<Button>(pill, "CheckAgain").Click += delegate { CheckUp(); };
     Get<Button>(pill, "CheckBack").Click += delegate { Card("Settings"); };
@@ -1161,7 +1164,8 @@ public static partial class Ui {
       case "step": Stepped(S(m, "text"), B(m, "skipped")); break;
       case "sketch": Doodle((System.Collections.IEnumerable)m["strokes"], m["box"], m["on"]); break;
       case "unsketch": Undoodle(); break;
-      case "news": News(S(m, "version"), S(m, "notes")); break;
+      case "update": News(m); break;
+      case "restart": Goodbye(false, "Back in a moment!"); break;
       case "practice": Practice(); break;
       case "fill": Fill(S(m, "text")); break;
       case "remind_close": Unremind(S(m, "id")); break;

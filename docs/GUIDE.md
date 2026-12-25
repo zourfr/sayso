@@ -326,8 +326,18 @@ Say `open the practice window`. It is a pretend app to try Sayso on. Nothing in 
 
 ## Updates
 
-Once a day Sayso looks on GitHub for a newer release and tells you. It downloads nothing. To update, run the newer `.msi`.
-Running the same one again repairs Sayso.
+Once a day, when it starts, Sayso looks on GitHub for a newer version and shows what is new. To look yourself, say `check for
+Sayso updates` or press **Check for updates** in Settings > General.
+
+1. Press **Update now**. Sayso downloads the new version while you go on working. **Stop** ends the download.
+2. Sayso checks the file: it must be exactly the one published on GitHub, or it is deleted.
+3. Press **Restart and update**. Sayso closes, Windows shows its small progress window for about half a minute, and the new Sayso
+   opens. Keys, settings and routines stay.
+
+Nothing is downloaded or installed until you press the button. **Later** keeps a finished download for next time. If an update
+does not finish, open Sayso from the Start menu: the old version is still there and offers it again.
+
+You can also run a newer `.msi` or `.exe` yourself. Running the same one again repairs Sayso.
 
 ## Troubleshooting
 
