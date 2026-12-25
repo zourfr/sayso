@@ -20,7 +20,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import extras  # first: it loads the do_ files
-from . import blanks, complete, day, direct, do_facts, do_files, early, edits, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, undo, updates, voicecheck, vault, voice, watched, winio
+from . import blanks, complete, day, direct, do_facts, do_files, do_windows, early, edits, going, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, tongues, undo, updates, voicecheck, vault, voice, watched, winio
 from .board import Board
 from .commands import Command, describe, parse, verb_of
 from .agent import EVERY, Agent, Interrupted, Plan, Stopped
@@ -37,15 +37,21 @@ from .ollama import GOOD, Ollama, catalog
 from .services import NOKEY, Chat, Team, check_address, service_of
 
 MEANT_SECONDS = 180  # how long "no, I meant ..." is about the last task
+GO_ON_SECONDS = 5  # the mouse has to lie still this long before a task that waited for it goes on by itself
+LATER = re.compile(r"(?:and |ok(?:ay)?,? )?(?:(?:after|once) (?:this|that|it)(?:'s| is)?(?: done| finished)?|(?:when|once|after) you(?:'re| are) (?:done|finished|ready)(?: with (?:this|that|it))?|afterwards|next(?=\s*[,:]))\s*(?P<comma>[,:])?\s*(?P<todo>.+)", re.I | re.S)
+NEXT = re.compile(r"(?:please )?(?:next|(?:do|start|go on with|continue with) the next(?: one| task)?)", re.I)
+NO_NEXT = re.compile(r"(?:please )?(?:clear|empty|forget|drop|cancel) (?:the )?(?:line|line-?up|waiting list|rest|next (?:one|task))", re.I)
+SAME = re.compile(r"(?:please |now |and )*(?:(?:do )?(?:the )?same(?: thing)?(?: again)?|(?:do (?:that|it|this) )?(?:again|once more))\s*,?\s*(?:(?P<but>but)\s+(?P<any>.+)|(?P<how>(?:for|with|in|on|to|at|from|about|as)\s+.+))", re.I | re.S)
+HOW_IS_IT = re.compile(r"(?:how(?:'s| is) (?:it|sayso) (?:going|doing)(?: so far)?|how (?:well|good) (?:are you|is sayso)(?: doing)?|(?:show )?(?:my |the )?(?:task )?(?:statistics|stats))", re.I)
 REMEMBER_SECONDS = 900  # how long "it" can still mean the last task
 PAUSE_SECONDS = 600
 TURBO_SECONDS = 3600  # then it is Auto again
 AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
 
 # Shown once after an update, with the version it belongs to.
-NEWS = "1.3.0", ("Sayso 1.3.0 updates itself\n\n"
-                 "When a new version is out, press “Update now”. Sayso downloads it, checks it, and opens again as the new one.\n\n"
-                 "To look yourself, say “Check for Sayso updates” or open Settings > General.")
+NEWS = "1.4.0", ("Sayso 1.4.0 finishes what it starts\n\n"
+                 "It takes a closer look before it clicks in games, and tells you why it waits. “Open Brave” brings the open window to the front.\n\n"
+                 "New: say “After this, …” while it works, “Same again, but for Mira”, or “How's it going”.")
 ABOUT_UPDATES = re.compile(r"(?:please |can you |could you )*(?:(?:update|upgrade) (?:sayso|yourself)(?: now)?|(?:check|look) for (?:(?:a |an |any )?(?:new(?:er)? )?sayso (?:updates?|versions?)"
                            r"|(?:a |an |any )?(?:new(?:er)? )?(?:updates?|versions?) (?:for|of|to) (?:sayso|yourself))|is (?:there|sayso) (?:(?:a |an |any )?(?:new(?:er)? )?(?:sayso )?(?:update|version)"
                            r"(?: (?:for|of|to) (?:sayso|you))|up to date))(?: please)?", re.I)
@@ -60,6 +66,7 @@ CHECK_SECONDS = 4  # how long the check-up listens
 NOT_WRITTEN = "I couldn't turn that into text. Try again, or type it."
 # How agent.py begins when it gave up. Only used while the agent does not say itself whether it succeeded.
 GAVE_UP = ("I stopped", "I couldn't", "I kept", "That was a long lesson", "That was a preview")
+DO_AGAIN = "Do this once more, with a change: "
 NOT_SAVED = "I couldn't save the key on this PC. Try again."
 WRONG = "Something went wrong and I stopped. Try again."
 
@@ -161,6 +168,7 @@ class App:
         self.update: dict = {}  # what the window last heard about it
         self.no_update = threading.Event()  # ends the download
         self.leaving: Path | None = None  # the installer that takes over when Sayso has ended
+        self.later: list[str] = []  # what the user wants after the task that is running
         self.outcomes: list[tuple[str, bool]] | None = None  # while a plan runs: what each step said, and whether it went well
         self.memory = Memory(self.saved)
         self.history = History(self.saved.file.parent, lambda: self.saved["history"])
@@ -385,6 +393,16 @@ class App:
             self.saved.set("trusted", sorted({*self.saved["trusted"], m["language"]}))
         elif kind == "next" and self.agent:
             self.agent.next.set()
+        elif kind == "hush":
+            self.hushed = True
+        elif kind == "going":
+            self.ui.send("going", **going.report(self.saved["runs"], NEWS[0]))
+        elif kind == "going_clear":
+            self.saved.set("runs", [])
+            self.ui.send("going", **going.report([], NEWS[0]))
+        elif kind == "pair":
+            two = snip.pair(*self.pair) if self.pair else []
+            self.ui.send("pair", before=two[0] if two else "", after=two[1] if two else "")
         elif kind == "stop":
             self.halt()
         elif kind == "mic":
@@ -598,7 +616,7 @@ class App:
 
     def _foresee(self, words: str) -> tuple[str, str]:
         """How a request would be done without the AI, "pc" or "memory", or "answer" with the answer itself. Two empty ones when the AI has to read it."""
-        words = words.strip()
+        words = self._in_english(words.strip())
         if self.snip or self.saved["teach"] or self.mode() not in ("auto", "turbo") or not words:
             return "", ""
         if undo.asked(words):
@@ -920,7 +938,7 @@ class App:
     def _another_language(self, text: str) -> str:
         """The language to warn about: another than English, which the user has not said is fine."""
         tongue = self.tongue
-        if not text or tongue in ("", "English", *self.saved["trusted"]) or all(map(names.known().plain, re.findall(r"[^\W_]+", text))):
+        if not text or tongue in ("", "English", tongues.NAMES.get(self.saved["second"]), *self.saved["trusted"]) or all(map(names.known().plain, re.findall(r"[^\W_]+", text))):
             return ""  # one English word can sound like any language
         return tongue
 
@@ -947,7 +965,7 @@ class App:
         `how`: "pc" or "memory" when no AI was asked what to do, "learned" when none will be next time, "text" for the selected text."""
         if self.outcomes is not None:
             self.outcomes.append((text, ok))
-        self.ui.send("result", text=text, task=task, preview=preview, ok=ok, how=how, undo=back)
+        self.ui.send("result", text=text, task=task, preview=preview, ok=ok, how=how, undo=back, pair=bool(self.pair and task))
 
     def log(self, kind: str, text: str) -> None:
         self._log_history()
@@ -1019,26 +1037,76 @@ class App:
             self.answer = None
             self.ui.send("ask_close")
 
+    # -- waiting for the user
+    pair = None  # the screen before and after the last task, in memory only
+    hushed = False  # the user wants it to wait, however still the mouse lies
+
+    def _waiting(self, left: int, midway: bool = False, again: bool = False) -> None:
+        """Why nothing happens, on the screen. `left`: the seconds until it goes on by itself, 0 when the user has to say so."""
+        self.ui.send("waiting", left=left, later=self.later, again=again, text="You took over in the middle of a step. Check what is there, then press Continue." if midway else "You moved the mouse, so I'm waiting.")
+
+    def _put_off(self, words: str) -> bool:
+        """"After this, message Sam" while a task runs: it waits for its turn."""
+        m = LATER.fullmatch(words.strip(" .!")) if self.outcomes is None else None
+        if not m or not (m["comma"] or orders._VERBS.match(m["todo"])):
+            return False
+        if len(self.later) >= 5:
+            self.log("status", "Five tasks are waiting already")
+        else:
+            self.later.append(" ".join(m["todo"].split()))
+            self.log("status", f"After this: {self.later[-1]}")
+        self.stop.wait(1.2)  # long enough to read
+        return True
+
     def pause(self) -> str:
-        """Called from the task thread after the user took the mouse or began to speak."""
+        """Called from the task thread after the user took the mouse or began to speak.
+
+        Only the mouse was moved, and now it lies still: then it goes on by itself, after a countdown the user can stop."""
         self._log_history()
+        agent, self.hushed = self.agent, False
+        spoken = not agent or agent.hold.is_set()
+        calm = not spoken and not agent.midway
+        spot, front, still, told = agent.hands.cursor() if calm else (0, 0), winio.foreground(), time.monotonic(), None
+        winio.pressed()  # what came before does not count
         with self.lock:
             if not self.talking and self.resume.empty():
                 self.ui.send("state", s="paused")
+                if not spoken:
+                    self._waiting(GO_ON_SECONDS if calm else 0, agent.midway)
         changes: list[str] = []
-        for _ in range(PAUSE_SECONDS * 10):
+        for tick in range(1, PAUSE_SECONDS * 10 + 1):
             if self.stop.is_set():
                 return ""
             try:
                 changes.append(self.resume.get(timeout=0.1))
             except queue.Empty:
+                if calm:
+                    now = agent.hands.cursor()
+                    if self.hushed or self.talking or agent.hold.is_set() or winio.pressed() or winio.foreground() != front:
+                        calm = False  # they are doing something, so it is theirs until they say so
+                        if not self.talking:
+                            self._waiting(0, agent.midway)
+                        continue
+                    if now != spot:
+                        spot, still = now, time.monotonic()
+                    left = GO_ON_SECONDS - int(time.monotonic() - still)
+                    if left <= 0:
+                        self.working("Going on")
+                        return ""
+                    if left != told:
+                        told = left
+                        self._waiting(left)
+                elif not spoken and tick % 600 == 300 and not self.talking:  # after half a minute, then every minute
+                    self._waiting(0, agent.midway, True)
                 continue
+            calm = False
             self.working("Going on")
             time.sleep(0.25)  # the interface is giving the keyboard back
             changes.append(self._said())
             if not self.talking:  # still speaking: wait for the rest of it
-                return " ".join(filter(None, changes))
-        raise Stopped("I stopped because the task was paused for 10 minutes.")
+                change = " ".join(filter(None, changes))
+                return "" if self._put_off(change) else change
+        raise Stopped("I stopped because you took over and 10 minutes went by. Ask me again when you're ready.")
 
     def _said(self) -> str:
         """Everything said or typed that no task has taken yet."""
@@ -1488,7 +1556,13 @@ class App:
         if self.opened or self.agent or self.snip or self.saved["teach"] or self.mode() not in ("auto", "turbo"):
             return
         if app := self._named(early.app_to_open, words):
+            there = do_windows.already(app[0])
+            if there and (there.exe in safety._WRITING or safety.barred(self.saved["never"], there.exe, there.title)):
+                return  # whether it needs a new page is not known before the sentence ends
             self.opened = app[0]
+            if there and do_windows._front(there.hwnd):
+                note(f"brought to the front while the user was speaking: {app[0]}")
+                return
             note(f"opened while the user was speaking: {app[0]}")
             winio.launch_app(app[1])
 
@@ -1526,10 +1600,27 @@ class App:
             self.ui.send("state", s="ready")  # the bar thinks a task began
             self.ui.send("snip")
             return
+        if not self.busy and not self.snip and self.outcomes is None:
+            words = task.strip(" .!?")
+            if HOW_IS_IT.fullmatch(words):
+                self.ui.send("state", s="ready")
+                self.ui.send("going", **going.report(self.saved["runs"], NEWS[0]))
+                return
+            if self.later and NO_NEXT.fullmatch(words):
+                self.later.clear()
+                self.result("Nothing is waiting any more.", ok=True)
+                return
+            if self.later and NEXT.fullmatch(words):
+                task = self.later.pop(0)
+            elif m := LATER.fullmatch(words):  # nothing is running, so it is its turn now
+                task = m["todo"] if m["comma"] or orders._VERBS.match(m["todo"]) else task
         spoken = bool(task) and task == self.heard
         redo = None if self.busy or follow or self.snip or self.outcomes is not None else self._meant(task)
         if redo:
             task = redo
+        twist = None if redo or self.busy or follow or self.snip or self.outcomes is not None else self._same_but(task)
+        if twist:
+            task = twist
         asks = not self.busy and not follow and self.outcomes is None and not self.snip  # with a picture, all words are about it
         if not self.busy and not self.snip and (say := self._switch(task)):
             self.result(say, ok=True)
@@ -1574,9 +1665,26 @@ class App:
         if not self.snip and not edits.job_of(task) and not undo.asked(task) and self.outcomes is None:  # next time something else is selected
             self.last = task
             self.voiced = task if spoken else ""
-            self.saved.remember(task)
-            self.lists()
+            if not task.startswith(DO_AGAIN):
+                self.saved.remember(task)
+                self.lists()
         threading.Thread(target=self._work, args=(task, mode, follow, fresh, steps, takes), daemon=True).start()
+
+    def _same_but(self, said: str) -> str:
+        """"Same again, but for Mira": the last request with that change. A model works out what can't be put in its place here."""
+        m = SAME.fullmatch(said.strip(" .!")) if self.last else None
+        if not m:
+            return ""
+        how = " ".join((m["any"] or m["how"]).split())
+        if part := re.fullmatch(r"(?:this time )?(?:for|with|to|at)\s+(.+?)(?:\s+(?:this time|instead))?", how, re.I):
+            try:
+                apps = [a[0] for a in self.controls.known_apps()]
+            except Exception:
+                apps = []
+            if (found := orders.instead(self.last, f"i meant {part[1]}", [*apps, *names.split(self.saved["words"])])) and found[1]:
+                return found[0]
+        last = self.last.removeprefix(DO_AGAIN)
+        return f"{DO_AGAIN}{last[:600]}\nThis time: {how}"
 
     def _meant(self, said: str) -> str:
         """"No, I meant Brave" right after a request is that request again, with Brave."""
@@ -1600,6 +1708,7 @@ class App:
 
     def _alone(self, agent: Agent, steps: str, opened: str) -> str:
         """What needs no model at all. "" for everything else."""
+        steps = self._in_english(steps)
         if said := self._pointed(agent, steps) or self._day(agent, steps) or self._message(agent, steps, message.wanted(steps)) or self._direct(agent, steps) or self._message(agent, steps, message.chat(steps)):
             return said
         if self.memory.find(steps):
@@ -1612,6 +1721,8 @@ class App:
             return f"I opened {opened}."
         if app:
             return agent.open_only(steps, app[0])
+        if steps.startswith(DO_AGAIN):
+            return ""
         if not opened and (first := instant.lead(steps, datetime.now(), self._title, set(self.board.items), self.controls.known_apps)):
             said = agent.at_once(steps, first[0].lines, first[0].say or "Done.")
             if agent.refused:
@@ -1619,7 +1730,25 @@ class App:
             agent.ok = False
             if agent.did:
                 agent.history.append(f"(the first part of the task is done, what is left: {first[1][:200]})")
+                return self._alone_too(agent, first[0].lines, first[1])
         return ""
+
+    def _in_english(self, words: str) -> str:
+        """A quick action in the user's other language, in English. Anything else as it is."""
+        plain = tongues.english(words, self.saved["second"]) if self.saved["second"] else ""
+        return plain or words
+
+    def _alone_too(self, agent: Agent, lines: list[str], rest: str) -> str:
+        """"Open Notepad and type hello": the second part needs no model either, once the app is there."""
+        rest = re.sub(r"^(?:also|then)\s+", "", rest, flags=re.I)
+        want, text = message.wanted(rest), direct.typed(rest)
+        if agent.along or not (want or text or direct.click(rest)):
+            return ""
+        winio.wait_until_still(self.stop)
+        app = re.findall(r'^open "([^":]+)"$', "\n".join(lines), re.M)
+        if text and app and getattr(do_windows.already(re.sub(r"^new\s+", "", app[-1], flags=re.I)), "hwnd", 0) != winio.foreground():
+            return ""  # another window is in front, and the text must not land there
+        return self._message(agent, rest, want) or self._direct(agent, rest)
 
     def _direct(self, agent: Agent, steps: str) -> str:
         """A click on what the user names, and text they give word by word."""
@@ -1638,9 +1767,10 @@ class App:
             return []
         if not want and not text:
             return ""
+        before = len(agent.did)
         said = agent.at_once(steps, there, f"Clicked “{want[0]}”." if want else "Typed and sent." if text[1] else "Typed.")
         agent.named, agent.sending = None, False  # what a model does from here on is its own idea
-        if agent.did or agent.refused:
+        if len(agent.did) > before or agent.refused:
             return said
         agent.ok = False
         return ""
@@ -1700,6 +1830,7 @@ class App:
         time.sleep(0.25)  # the interface is giving the keyboard back to the user's app
         previewed, agent, ok, how = False, None, False, ""
         back = False  # whether this task can be undone
+        began, self.pair = time.monotonic(), None
         acts = mode not in ("plan", "teach")
         opened, self.opened = self.opened, ""
         picture, self.snip = self.snip, None
@@ -1746,6 +1877,7 @@ class App:
                 self.model.asking = self._asking
                 note(f"asking {self.model.model}")
                 if opened:
+                    agent.browser = opened if opened.casefold() in winio._BROWSERS else ""
                     agent.history.append(f'open "{opened}" (done while the user was still speaking)')
                 if alone and (text := self._edit(agent, steps)):
                     how = "text"
@@ -1778,8 +1910,14 @@ class App:
                 self.model.close()
                 self._count(self.model)
         self._log_history()
+        took = time.monotonic() - began
+        if agent and acts and not previewed:
+            if self.saved["history"] and self.outcomes is None:
+                end = "stopped" if self.stop.is_set() else "done" if ok else "asked" if agent.question else "failed"
+                self.saved.set("runs", going.add(self.saved["runs"], NEWS[0], end, took - agent.answering, getattr(self.model, "calls", 0), agent.lost, agent.rested))
+            self._keep_pair(agent)
         note(f"task ended{' (stopped)' if self.stop.is_set() else ''}, "
-             f"{getattr(self.model, 'calls', 0)} requests")
+             f"{getattr(self.model, 'calls', 0)} requests, {took:.0f} s")
         if agent and not previewed:
             did = "; ".join(agent.history[-8:])
             self.past.append((time.monotonic(), f"Task: {agent.wanted(steps)}\nDone: {did or 'nothing'}\nSaid: {text}"))
@@ -1799,14 +1937,40 @@ class App:
             self.busy = False
             if self.stop.is_set():
                 self.ui.send("state", s="ready")
-                if back and not self.closing:
-                    self.result("Stopped. Some things were changed already.", back=True)
+                dropped, self.later[:] = "; ".join(self.later), []
+                if (back or dropped) and not self.closing:
+                    self.result("Stopped." + " Some things were changed already." * back + f"\nThis was waiting and is dropped too: {dropped}" * bool(dropped), back=back)
                 return
             if how == "learned":
                 self.lists()
+            goes_on = bool(self.later) and ok and self.outcomes is None
+            if self.later and not goes_on and self.outcomes is None:
+                text += f"\n\nStill waiting: {'; '.join(self.later)}. Say “next” to start it, or “clear the line”."
             self.result(text, task, previewed, ok, how, back)
+            if goes_on:
+                threading.Thread(target=self._start_next, daemon=True).start()
             if more := self._said():
                 self.ui.send("task", text=more)  # said just as the task ended, so it is the next one
+
+    def _start_next(self) -> None:
+        time.sleep(2)  # the answer stays long enough to be read
+        with self.lock:
+            if self.busy or self.closing or not self.later:
+                return
+            todo = self.later.pop(0)
+        self.ui.send("task", text=todo)
+
+    def _keep_pair(self, agent: Agent) -> None:
+        """The screen before and after, so the user can see what a task changed."""
+        if not agent.first or not agent.did or agent.along or self.stop.is_set():
+            return
+        try:
+            (before, screen), agent.first = agent.first, None
+            agent.look(read=bool(self.saved["never"].strip()))  # what is never touched is black in it
+            if agent.screen == screen:
+                self.pair = snip.small(before), snip.small(agent.img)
+        except Exception:  # only a picture
+            note("Error while keeping the picture", trace=True)
 
     def halt(self) -> None:
         self.stop.set()

@@ -124,13 +124,14 @@
             <TextBlock x:Name="HowText" FontSize="13" Margin="7,0,0,0" Foreground="{DynamicResource Soft}" VerticalAlignment="Center"/>
           </StackPanel>
           <Button x:Name="TrustLanguage" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="Collapsed"/>
-          <StackPanel x:Name="ResultButtons" Orientation="Horizontal" Margin="0,14,0,0">
-            <Button x:Name="DoIt" Style="{StaticResource Main}" Content="Do it for real" Margin="0,0,8,0" Visibility="Collapsed"/>
-            <Button x:Name="Save" Style="{StaticResource Quiet}" Content="Save as routine" Margin="0,0,8,0"/>
-            <Button x:Name="Afresh" Style="{StaticResource Quiet}" Content="Do it a new way" ToolTip="Forget how it was done and let the AI plan it again" Margin="0,0,8,0" Visibility="Collapsed"/>
-            <Button x:Name="Undo" Style="{StaticResource Quiet}" Content="Undo" ToolTip="Put back what this task changed" Margin="0,0,8,0" Visibility="Collapsed"/>
-            <Button x:Name="ShowSteps" Style="{StaticResource Link}" Height="42" Visibility="Collapsed"/>
-          </StackPanel>
+          <WrapPanel x:Name="ResultButtons" Margin="0,14,0,-8">
+            <Button x:Name="DoIt" Style="{StaticResource Main}" Content="Do it for real" Margin="0,0,8,8" Visibility="Collapsed"/>
+            <Button x:Name="Save" Style="{StaticResource Quiet}" Content="Save as routine" Margin="0,0,8,8"/>
+            <Button x:Name="Afresh" Style="{StaticResource Quiet}" Content="Do it a new way" ToolTip="Forget how it was done and let the AI plan it again" Margin="0,0,8,8" Visibility="Collapsed"/>
+            <Button x:Name="Undo" Style="{StaticResource Quiet}" Content="Undo" ToolTip="Put back what this task changed" Margin="0,0,8,8" Visibility="Collapsed"/>
+            <Button x:Name="OpenPair" Style="{StaticResource Quiet}" Content="Before and after" Margin="0,0,8,8" Visibility="Collapsed"/>
+            <Button x:Name="ShowSteps" Style="{StaticResource Link}" Height="42" Margin="0,0,0,8" Visibility="Collapsed"/>
+          </WrapPanel>
           <ScrollViewer x:Name="DoneSteps" MaxHeight="190" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" Visibility="Collapsed" Focusable="False">
             <StackPanel x:Name="DoneList" Margin="0,0,8,0"/>
           </ScrollViewer>
@@ -214,6 +215,45 @@
           <Button x:Name="NewsLater" Style="{StaticResource Quiet}" Margin="0,0,8,0"/>
           <Button x:Name="NewsPage" Style="{StaticResource Link}" Height="42" Content="On GitHub"/>
         </WrapPanel>
+      </StackPanel>
+
+      <!-- Why a task waits -->
+      <StackPanel x:Name="Waiting" Margin="22,17,18,18" Visibility="Collapsed">
+        <TextBlock x:Name="WaitText" FontSize="16" LineHeight="23" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"/>
+        <TextBlock x:Name="WaitNote" FontSize="14" LineHeight="20" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        <TextBlock x:Name="WaitLater" FontSize="14" LineHeight="20" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,3,0,0" Visibility="Collapsed"/>
+        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+          <Button x:Name="WaitGo" Style="{StaticResource Main}" Content="Continue" Margin="0,0,8,0"/>
+          <Button x:Name="WaitStay" Style="{StaticResource Quiet}" Content="Wait for me" Margin="0,0,8,0"/>
+          <Button x:Name="WaitStop" Style="{StaticResource Quiet}" Content="Stop"/>
+        </StackPanel>
+      </StackPanel>
+
+      <!-- How it's going -->
+      <StackPanel x:Name="Going" Margin="22,18,22,18" Visibility="Collapsed">
+        <DockPanel>
+          <Button x:Name="GoingBack" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Back" Margin="0,-8,-10,0"/>
+          <TextBlock x:Name="GoingHead" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+        <StackPanel x:Name="GoingRows" Margin="0,14,0,0"/>
+        <TextBlock x:Name="GoingText" FontSize="13" LineHeight="19" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,14,0,0"/>
+        <Button x:Name="GoingClear" Style="{StaticResource Link}" Content="Count from zero" HorizontalAlignment="Left" Margin="-10,6,0,-8"/>
+      </StackPanel>
+
+      <!-- The screen before and after a task -->
+      <StackPanel x:Name="Pair" Margin="22,18,22,20" Visibility="Collapsed">
+        <DockPanel>
+          <Button x:Name="PairBack" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Back" Margin="0,-8,-10,0"/>
+          <TextBlock Text="Before and after" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        </DockPanel>
+        <TextBlock x:Name="PairText" FontSize="13" LineHeight="19" Foreground="{DynamicResource Soft}" TextWrapping="Wrap" Margin="0,3,0,12" AutomationProperties.LiveSetting="Polite"/>
+        <Border x:Name="PairFrame" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,0,10">
+          <Image x:Name="PairPicture" Stretch="Uniform" MaxHeight="280" AutomationProperties.Name="The screen"/>
+        </Border>
+        <Border x:Name="PairTrack" Style="{StaticResource Track}"><UniformGrid Rows="1">
+          <RadioButton x:Name="PairWas" GroupName="pair" Style="{StaticResource Segment}" Content="Before"/>
+          <RadioButton x:Name="PairIs" GroupName="pair" Style="{StaticResource Segment}" Content="After"/>
+        </UniformGrid></Border>
       </StackPanel>
 
       <!-- What will happen, while the user is still typing -->
@@ -320,7 +360,8 @@
             <CheckBox x:Name="AllSteps" Style="{StaticResource Check}" Content="Show every step while Sayso works" Margin="0,18,0,0"/>
             <CheckBox x:Name="Autostart" Style="{StaticResource Check}" Content="Start with Windows" Margin="0,8,0,0"/>
             <StackPanel Orientation="Horizontal" Margin="-10,12,0,0">
-              <Button x:Name="OpenCheck" Style="{StaticResource Link}" Content="Check that everything works"/>
+              <Button x:Name="OpenGoing" Style="{StaticResource Link}" Content="How it's going"/>
+              <Button x:Name="OpenCheck" Style="{StaticResource Link}" Content="Check everything"/>
               <Button x:Name="Quit" Style="{StaticResource Link}" Content="Quit Sayso"/>
             </StackPanel>
             <DockPanel Margin="0,4,0,0" LastChildFill="False">
@@ -350,6 +391,14 @@
               <RadioButton x:Name="Quiet3" GroupName="quiet" Style="{StaticResource Segment}" Content="1.5 s"/>
               <RadioButton x:Name="Quiet4" GroupName="quiet" Style="{StaticResource Segment}" Content="2.5 s"/>
               <RadioButton x:Name="Quiet5" GroupName="quiet" Style="{StaticResource Segment}" Content="Never"/>
+            </UniformGrid></Border>
+            <TextBlock Text="Quick actions also in" Style="{StaticResource Label}"/>
+            <Border Style="{StaticResource Track}"><UniformGrid Rows="1">
+              <RadioButton x:Name="Second1" GroupName="second" Style="{StaticResource Segment}" FontSize="12" Content="None"/>
+              <RadioButton x:Name="Second2" GroupName="second" Style="{StaticResource Segment}" FontSize="12" Content="Español"/>
+              <RadioButton x:Name="Second3" GroupName="second" Style="{StaticResource Segment}" FontSize="12" Content="Français"/>
+              <RadioButton x:Name="Second4" GroupName="second" Style="{StaticResource Segment}" FontSize="12" Content="Deutsch"/>
+              <RadioButton x:Name="Second5" GroupName="second" Style="{StaticResource Segment}" FontSize="12" Content="Tiếng Việt"/>
             </UniformGrid></Border>
             <TextBlock Text="Microphone" Style="{StaticResource Label}"/>
             <StackPanel x:Name="Mics" Margin="0,5,0,0"/>

@@ -217,6 +217,11 @@ _BROWSER = re.compile(r"(?:Google Chrome|Brave|Edge|Firefox|Opera|Vivaldi)\W*$")
 def _keys(t: str, front: Callable[[], str] = lambda: "", **_) -> Now | None:
     if m := re.fullmatch(r"scroll\s+(up|down)(?:\s+(a\s+(?:bit|little)|a\s+lot|more|the\s+page))?", t):
         return Now([f"scroll {m[1]} {3 if m[2] in ('a bit', 'a little') else 15 if m[2] == 'a lot' else 6}"], "Scrolled.")
+    if _BROWSER.search(front()):
+        if m := re.fullmatch(r"(?:find|search(?:\s+for)?)\s+(.{1,80}?)\s+on\s+(?:this|the)\s+page|search\s+(?:this|the)\s+page\s+for\s+(.{1,80})", t):
+            return Now(["press ctrl+f", f"type {_quoted(m[1] or m[2])}"], "Here is what this page has.")
+        if re.fullmatch(r"(?:bookmark|save)\s+(?:this|the)\s+(?:page|site|tab)(?:\s+as\s+a\s+bookmark)?", t):
+            return Now(["press ctrl+d"], "Bookmarked. Press Enter to keep it.")
     keys = next((k for k, form in _PRESS.items() if re.fullmatch(form, t)), "")
     if not keys and (m := re.fullmatch(r"(?:press|hit)\s+(?:the\s+)?(.+?)(?:\s+key)?", t)):
         parts = re.sub(r"\bcontrol\b", "ctrl", re.sub(r"\bwindows\b", "win", re.sub(r"\bpage (up|down)\b", r"page\1", m[1]))).replace(" arrow", "")
@@ -657,6 +662,8 @@ _HOMES = {"youtube": "https://www.youtube.com/", "google": "https://www.google.c
           "reddit": "https://www.reddit.com/", "github": "https://github.com/", "amazon": "https://www.amazon.com/", "netflix": "https://www.netflix.com/", "tiktok": "https://www.tiktok.com/", "chatgpt": "https://chatgpt.com/"}
 _POINTED = re.compile(r"\b(this|it|that|these|those|selected|here|my)\b", re.I)  # on the screen, or the user's own
 # After a bare "search for": something on the PC or in the app in front, not on the web.
+_IN_BROWSER = re.compile(r"\s+(?:in|on|with|using)\s+(?:my\s+|the\s+)?(" + "|".join(sorted(winio._BROWSERS, key=len, reverse=True)) + r")(?:\s+browser)?$")
+_AT_HOME = {re.sub(r"^https?://(?:www\.)?|/$", "", address): name for name, address in _HOMES.items() if name in _SEARCH}  # "youtube.com" is a place to search
 _OWN = re.compile(r"\b(files?|folders?|documents?|e?-?mails?|messages?|inbox|chats?|tabs?|page|window|apps?|clipboard|settings|photos|notes|text|word|sentence)\b|\.\w{2,4}$|\bon\s+\w+$", re.I)
 _TONGUES = dict(p.split(":") for p in ("english:en french:fr spanish:es german:de italian:it portuguese:pt dutch:nl polish:pl russian:ru ukrainian:uk turkish:tr arabic:ar hindi:hi vietnamese:vi thai:th indonesian:id japanese:ja "
                                        "korean:ko chinese:zh-CN swedish:sv danish:da norwegian:no finnish:fi greek:el czech:cs hungarian:hu romanian:ro tagalog:tl latin:la").split())
@@ -690,7 +697,8 @@ def _web(t: str, original: str, **_) -> Now | None:
     if m := re.fullmatch(r"(?:show\s+(?:me\s+)?)?(?:images|pictures)\s+of\s+(.+)", t):
         return page(_SEARCH["google images"][1], m[1], "Here are pictures of “{}”.")
     m = (re.fullmatch(rf"(?:search|look)\s+(?:(?:on|in)\s+)?(?P<on>{_ON})\s+for\s+(?P<what>.+)|search\s+(?:on|in)\s+(?P<on2>{_ON})\s+(?P<what2>.+)", t) or re.fullmatch(rf"(?:search\s+(?:for\s+)?|look\s+up\s+|find\s+)(?P<what>.+?)\s+on\s+(?P<on>{_ON})", t)
-         or re.fullmatch(r"(?P<on>google|bing)\s+(?P<what>.+)", t) or re.fullmatch(r"(?:search\s+for|look\s+up)\s+(?P<what>.+?)(?P<on>\0)?", t))
+         or re.fullmatch(r"(?P<on>google|bing)\s+(?P<what>.+)", t) or re.fullmatch(r"(?:search\s+for|look\s+up)\s+(?P<what>.+?)(?P<on>\0)?", t)
+         or re.fullmatch(r"search\s+(?!.*\sfor\s)(?P<what>\S+\s.+?)(?P<on>\0)?", t))
     said = m.groupdict() if m else {}
     on, what = said.get("on") or said.get("on2"), said.get("what") or said.get("what2") or ""
     if not what or _MORE.search(what) or len(what) > 200 or re.search(r"\b(this|it|that|these|selected)\b", what) or not on and (_OWN.search(what) or _POINTED.search(what)):
@@ -767,6 +775,14 @@ def _chain(original: str, now: datetime, front: Callable[[], str], taken: set[st
             if all(names):
                 opened.update({k: n for n in names for k in (n, n.casefold())})
                 return Now([f"open {_quoted(n)}" for n in names] + [f"window {_quoted(n)} {to}" for n, to in zip(names, ("left", "right"))] * bool(both))
+        search = re.fullmatch(r"(?:search|look)(?:\s+(?:for|up))?\s+(.+?)[ .!?]*", words, re.I)
+        if search and lines and (place := re.fullmatch(r'open "([^"]+)"', lines[-1])):
+            if site := _AT_HOME.get(re.sub(r"^https?://(?:www\.)?|/$", "", place[1])):  # "open YouTube and search for lofi" searches there
+                if found := _one(f"search on {site} for {search[1]}", now, front, taken, known, apps):
+                    lines.pop()
+                    return found
+            if "://" not in place[1] and place[1].casefold() not in winio._BROWSERS and not re.search(rf"\bon\s+(?:{_ON})$|\bgoogle\b", search[1], re.I):
+                return None  # in that app, not on the web
         return _one(words, now, front, taken | {n.split()[1] for n in lines if n.startswith("draw")}, known, apps)
 
     while i < len(parts):
@@ -789,7 +805,7 @@ def _chain(original: str, now: datetime, front: Callable[[], str], taken: set[st
         lines += found.lines
         says += [found.say] * (not found.lines)
         named = re.findall(r'^(?:open|window) "([^"\\]+)"', "\n".join(found.lines), re.M)
-        it = named[-1] if named and "://" not in named[-1] and not named[-1].startswith("ms-") else it
+        it = named[-1].removeprefix("new ") if named and "://" not in named[-1] and not named[-1].startswith("ms-") else it
         verb, count, i = (m[1] if (m := _VERB.match(words)) else verb), count + 1, j
     if not 1 <= count <= 6:
         return None
@@ -805,13 +821,27 @@ def _absent(words: str, apps: list, known: Callable[[str], str]) -> str:
     return name if name and not known(name) else ""
 
 
+def _page(t: str, original: str) -> Now | None:
+    """A web page or a search in the web, and nothing else."""
+    m = re.fullmatch(r"(?:open|go to|visit)\s+(.+)", t)
+    found = Now([f'open "{_HOMES[m[1]]}"'], f"{_as_said(m[1], original)} is open.") if m and m[1] in _HOMES else _web(t, original)
+    return found if found and all(line.startswith('open "http') for line in found.lines) else None
+
+
 def _one(original: str, now: datetime, front: Callable[[], str], taken: set[str], known: Callable[[str], str], apps: list) -> Now | None:
     said = re.sub(rf"^{early._POLITE}", lambda m: "" if re.search(r"\w", m[0]) else m[0], original, flags=re.I)  # "$20" and "(2 + 3)" keep their sign
     t = re.sub(r"(?:\s+(?:please|for me|now|right now|thanks|thank you))+$", "", said.casefold().replace("’", "'").rstrip(" .!?…"))
     t = re.sub(r"\bblue tooth\b", "bluetooth", re.sub(r"\bwi[\s-]fi\b", "wifi", t))
+    if apps and (m := _IN_BROWSER.search(t)) and (browser := _app(m[1], apps)):  # "search for shoes in Brave"
+        if found := _page(t[:m.start()], original):
+            return Now([f"open {_quoted(browser)}", *found.lines], found.say)
+    if apps and (m := re.fullmatch(r"open\s+(.+?)\s+in\s+(?:an?\s+)?(?:private|incognito|inprivate)(?:\s+(?:mode|window|tab))?", t)) and m[1] in winio._BROWSERS and (browser := _app(m[1], apps)):
+        return Now([f"open {_quoted(browser)}", f"press ctrl+shift+{'p' if 'firefox' in m[1] else 'n'}"], f"A private window of {browser} is open.")
     for kind in (_clips, _facts, _doctor, _tells, _dates, _maths, _chance, _levels, _switches, _power, _settings, _places, _timers, _reminders, _files, _layouts, _focus, _web, _windows, _keys):
         if found := kind(t, now=now, front=front, taken=taken, original=original, known=known):
             return found
+    if apps and (m := re.fullmatch(r"open\s+(?:up\s+)?(?:(?:a|one)\s+)?(?:new|another|second|one\s+more)\s+(.+?)(?:\s+window)?", t)) and (name := _app(m[1], apps)):
+        return Now([f"open {_quoted('new ' + name)}"], f"A new {name} window is open.")
     if apps and (m := re.fullmatch(r"(?:open|go to|visit)\s+(.+)", t)) and m[1] in _HOMES and not _app(m[1], apps):
         return Now([f'open "{_HOMES[m[1]]}"'], f"{_as_said(m[1], original)} is open.")
     return None
@@ -857,7 +887,7 @@ def read(task: str, now: datetime, front: Callable[[], str] = lambda: "", taken:
         return None
     if found := _hello(original):
         return found
-    if found := _one(original, now, front, set(taken), _open_now, apps() if re.match(rf"{early._POLITE}(?:open|go to|visit)\s", original, re.I) else []):
+    if found := _one(original, now, front, set(taken), _open_now, apps() if re.match(rf"{early._POLITE}(?:open|go to|visit)\s", original, re.I) or _IN_BROWSER.search(original.casefold().rstrip(" .!?")) else []):
         return found
     if line := do_bulk.plain(original):
         return Now([line])

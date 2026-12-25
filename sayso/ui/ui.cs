@@ -352,7 +352,7 @@ public static partial class Ui {
   static void Resize(double width) {
     Get<Grid>(pill, "Pill").BeginAnimation(FrameworkElement.WidthProperty, To(width, 220, Out));
   }
-  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "VoiceCheck", "News", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
+  static readonly string[] Cards = { "Ask", "Result", "Settings", "Modes", "Blanks", "History", "Checkup", "VoiceCheck", "News", "Going", "Pair", "Waiting", "Steps", "Teach", "Home", "Ahead", "SnipCard" };
   static string shown = ""; // the open card
   static bool On(string card) { return shown == card; }
   static bool fresh; // the card just opened, so its height has nothing to ease from
@@ -400,7 +400,7 @@ public static partial class Ui {
     if (was != which) { Deal(which, was); Pose(); }
   }
   // Lays out what is on the card one after the other.
-  static readonly string[] Under = { "Modes", "History", "Checkup", "VoiceCheck", "News" }; // cards that open from the settings
+  static readonly string[] Under = { "Modes", "History", "Checkup", "VoiceCheck", "News", "Going" }; // cards that open from the settings
   static void Deal(string which, string was) {
     // Deeper comes in from the right, back from the left. Everything else from below.
     int side = was == "Settings" && Array.IndexOf(Under, which) >= 0 ? 22 : which == "Settings" && Array.IndexOf(Under, was) >= 0 ? -22 : 0;
@@ -441,7 +441,7 @@ public static partial class Ui {
   static void Notice(string text) {
     Show(Get<TextBlock>(pill, "ResultTask"), false);
     Get<TextBlock>(pill, "ResultText").Text = text;
-    Show(Get<StackPanel>(pill, "ResultButtons"), false);
+    Show(Get<WrapPanel>(pill, "ResultButtons"), false);
     Show(Get<StackPanel>(pill, "Naming"), false);
     Show(Get<StackPanel>(pill, "How"), false);
     Show(Get<ScrollViewer>(pill, "DoneSteps"), false);
@@ -451,6 +451,7 @@ public static partial class Ui {
     Tell("ResultText");
   }
   static void State(string next, string text) {
+    if (next != "paused" && On("Waiting")) Card(next == "working" ? Back() : "");
     if (notice && next != "paused") { notice = false; if (On("Result")) Card(""); }
     bool changed = next != state, typing = next == "ready" || next == "paused", talking = next == "working" || next == "teach";
     state = next;
@@ -655,7 +656,7 @@ public static partial class Ui {
     var name = Get<TextBox>(pill, "RoutineName");
     name.Text = called;
     Get<TextBox>(pill, "RoutineTask").Text = steps;
-    Show(Get<StackPanel>(pill, "ResultButtons"), false);
+    Show(Get<WrapPanel>(pill, "ResultButtons"), false);
     Show(Get<StackPanel>(pill, "Naming"), true);
     Enter(Get<StackPanel>(pill, "Naming"), 0);
     pill.Activate(); name.Focus(); name.SelectAll(); pill.UpdateLayout(); name.ScrollToHome();
@@ -942,6 +943,7 @@ public static partial class Ui {
     Pick(TalkButtons, TalkIds, S(m, "talk_key"));
     Pick(DictateButtons, DictateIds, S(m, "dictate_key"));
     Pick(QuietButtons, QuietIds, S(m, "quiet_after"));
+    Pick(SecondButtons, SecondIds, S(m, "second"));
     Get<CheckBox>(pill, "Speak").IsChecked = speak;
     Get<CheckBox>(pill, "Early").IsChecked = B(m, "early");
     Get<CheckBox>(pill, "MicReady").IsChecked = B(m, "mic_ready");
@@ -1013,8 +1015,8 @@ public static partial class Ui {
       if (working) return;
       if (On("Result") && Get<StackPanel>(pill, "Naming").IsVisible) {
         Show(Get<StackPanel>(pill, "Naming"), false);
-        Show(Get<StackPanel>(pill, "ResultButtons"), true);
-        Enter(Get<StackPanel>(pill, "ResultButtons"), 0);
+        Show(Get<WrapPanel>(pill, "ResultButtons"), true);
+        Enter(Get<WrapPanel>(pill, "ResultButtons"), 0);
         Get<Button>(pill, "Save").Focus();
         e.Handled = true;
         return;
@@ -1047,6 +1049,7 @@ public static partial class Ui {
     Get<Button>(pill, "VoiceMic").Click += delegate { Keep("mic", better); VoiceSays("Sayso listens to " + better + " from now on."); Show(Get<Button>(pill, "VoiceMic"), false); };
     Get<Border>(pill, "VoiceBar").Background = Good;
     BuildNews();
+    BuildGoing();
     Get<Button>(pill, "OpenCheck").Click += delegate { CheckUp(); };
     Get<Button>(pill, "CheckAgain").Click += delegate { CheckUp(); };
     Get<Button>(pill, "CheckBack").Click += delegate { Card("Settings"); };
@@ -1198,11 +1201,14 @@ public static partial class Ui {
         known |= how == "pc" || how == "text" || how == "memory"; // these are quicker to ask for again than to look up
         Show(Get<Button>(pill, "Save"), !known);
         Show(Get<Button>(pill, "Undo"), B(m, "undo"));
+        Show(Get<Button>(pill, "OpenPair"), B(m, "pair"));
+        was = now = null; // the pictures of the last task
+        Get<Image>(pill, "PairPicture").Source = null;
         How(how);
         Done();
         if (how == "pc" || how == "text") Show(Get<Button>(pill, "ShowSteps"), false);
         if (task == "") Show(Get<Button>(pill, "ShowSteps"), false);
-        Show(Get<StackPanel>(pill, "ResultButtons"), B(m, "preview") || !known || how == "memory" || B(m, "undo") || Get<Button>(pill, "ShowSteps").Visibility == Visibility.Visible);
+        Show(Get<WrapPanel>(pill, "ResultButtons"), B(m, "preview") || !known || how == "memory" || B(m, "undo") || B(m, "pair") || Get<Button>(pill, "ShowSteps").Visibility == Visibility.Visible);
         Show(Get<StackPanel>(pill, "Naming"), false);
         Show(Get<Button>(pill, "TrustLanguage"), false);
         if (task != "") Get<TextBlock>(pill, "Hint").Text = "Anything else?";
@@ -1213,6 +1219,9 @@ public static partial class Ui {
         Say(S(m, "text"));
         break;
       case "mics": Microphones(m); break;
+      case "waiting": Waiting(m); break;
+      case "going": Going(m); break;
+      case "pair": Pair(S(m, "before"), S(m, "after")); break;
       case "services": Services(m); break;
       case "add_bad": AddBad(S(m, "service"), S(m, "text")); break;
       case "board": Draw(m); break;

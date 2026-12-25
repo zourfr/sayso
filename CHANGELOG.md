@@ -2,6 +2,28 @@
 
 Newest first.
 
+## 1.4.0
+
+Finishes what it starts:
+
+- Sayso no longer clicks the same spot over and over. After three tries it stops and asks.
+- In games and apps whose buttons it can't read, it takes a closer look before it clicks. That is one more small AI request.
+- When it waits, a card says why, with Continue, Wait for me and Stop. If you only bumped the mouse, it goes on by itself after 5
+  seconds. If you clicked or typed, it waits for you.
+- "Open Brave" brings the open window to the front instead of starting another. Say "open a new Brave window" for a second one.
+  When a task goes on to write something, Notepad, Word and similar apps still get a new window, so your open text is left alone.
+- More everyday requests need no AI: "search for shoes in Brave", "open YouTube and search for lofi", "open Brave in private",
+  "find budget on this page".
+
+New:
+
+- Line up tasks: "After this, message Sam: I'm on my way."
+- "Same again, but for Mira" or "do the same with Spotify".
+- Before and after: see what a task changed on the screen. The pictures stay in memory and are never saved.
+- How it's going (Settings > General): how many tasks were finished, stopped or didn't work, and what slowed them down. Numbers
+  only, on your PC.
+- Quick actions in a second language: Spanish, French, German or Vietnamese (Settings > Voice).
+
 ## 1.3.0
 
 Updates itself:

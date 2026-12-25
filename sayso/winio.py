@@ -13,6 +13,8 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
+import winreg
 from ctypes import wintypes
 from pathlib import Path
 
@@ -313,6 +315,24 @@ def launch_app(app_id: str) -> None:
     subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + app_id])
 
 
+_BROWSERS = {"brave": "brave.exe", "google chrome": "chrome.exe", "chrome": "chrome.exe", "microsoft edge": "msedge.exe", "edge": "msedge.exe", "firefox": "firefox.exe",
+             "opera": "opera.exe", "vivaldi": "vivaldi.exe"}
+
+
+def open_page(address: str, browser: str = "") -> None:
+    """A web page, in this browser when it is installed, else in the default one."""
+    exe = _BROWSERS.get(browser.casefold())
+    if exe and address.lower().startswith(("http://", "https://")):  # never an option for the program
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                path = winreg.QueryValue(root, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}").strip('"')
+                subprocess.Popen([path, address])
+                return
+            except OSError:
+                continue
+    webbrowser.open(address)
+
+
 # ---- mouse and keyboard --------------------------------------------------
 class _Mouse(ctypes.Structure):
     _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
@@ -441,6 +461,11 @@ def key_down(name: str) -> bool:
 
 def any_key_down() -> bool:
     return any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in range(0x08, 0xE0))
+
+
+def pressed() -> bool:
+    """Whether a key or a mouse button is down, or was pressed since the last call."""
+    return any([u32.GetAsyncKeyState(vk) & 0x8001 for vk in range(1, 0xFF)])  # a list: each one is asked, so the next call starts anew
 
 
 def mouse_down() -> bool:

@@ -132,6 +132,13 @@ def is_open(name: str) -> bool:
     return any(_called(w, app) for w in _windows())
 
 
+def already(name: str) -> Window | None:
+    """The open window of exactly this app, the front one first. "Discord" is not Discord PTB: that is another app."""
+    want = _clean(name).casefold()
+    app = _APPS.get(want, want.removesuffix(".exe"))
+    return next((w for w in _windows() if _called(w, app) >= 2), None)
+
+
 def _pick(name: str, windows: list[Window]) -> Window:
     """The window a title or app name means; ValueError lists the choices."""
     want = _clean(name).casefold()

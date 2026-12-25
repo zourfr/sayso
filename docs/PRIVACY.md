@@ -9,7 +9,7 @@ Only when a request needs AI:
 | What | When |
 | --- | --- |
 | What you typed or said | With each AI task |
-| Pictures of your screen, and the names of buttons and fields | At each step of a task and in Show me |
+| Pictures of your screen, and the names of buttons and fields | At each step of a task and in Show me. Before a click on something without a name, also a close-up of that part |
 | Your standing instructions, what you asked Sayso to remember, notes for apps, saved texts, reminders, plans and how-tos | Along with tasks |
 | Recording of your voice, plus likely names (your words, names on screen, open and installed apps) | When you speak, dictate or check your voice |
 | The text of a page | When you ask about it, study it or ask Sayso to learn from it |
@@ -73,6 +73,10 @@ Settings and history are in `%LOCALAPPDATA%\Sayso`:
   when you press the key.
 - **The setup file** from `save my setup` is a plain file in Documents. It holds routines, plans, saved texts, app notes, your
   instructions and what you asked Sayso to remember. It holds no keys.
+- **Before and after pictures** of the last task are kept in memory only. They are never saved or sent, and go when the next task
+  starts or Sayso closes. What is blacked out for the AI is blacked out here too.
+- **How it's going** counts tasks in `settings.json`: the day, the version, how it ended and how long it took. It holds no words of
+  yours. It is off when past tasks are not kept.
 - **Clipboard history** is off by default and kept only in memory, until Sayso closes.
 - **Watching windows** and **watch me do this** work on your PC without AI. A routine you save from it is later used like any
   other task.

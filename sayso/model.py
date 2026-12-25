@@ -41,13 +41,13 @@ First decide what the user wants:
 Then look at what you already did. If the task is complete on the current screenshot, write done. Never do a finished step again.
 
 click #N [double|right]      click control N from the list (preferred). The list also says what is on, off or selected, and what a field holds
-click X Y [double|right]     click a point when no control fits; X and Y go from 0 to 1000 across the screenshot
+click X Y [double|right] "what it is"     click a point when no control fits, and name what is there: click 512 430 "Play". X and Y go from 0 to 1000 across the screenshot
 type #N "text"               click field N, then type
 type "text"                  type into the focused field (\\n new line, \\t tab, \\\\ backslash)
 press KEY[+KEY]              press enter, press ctrl+l, press alt+tab
 scroll X Y up|down [NOTCHES]
 drag X1 Y1 X2 Y2
-open "App name"              open a Start menu app
+open "App name"              open a Start menu app. When it is open already, its window comes to the front. open "new App name" makes one more window
 open "https://..."           open a web page in the default browser
 open "ms-settings:PAGE"      open a page of Windows Settings. PAGE is colors, nightlight, bluetooth, display, sound, network-wifi, notifications, powersleep, appsfeatures, windowsupdate or dateandtime
 wait MS

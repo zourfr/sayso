@@ -5,7 +5,7 @@ import base64
 import io
 import re
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 SYSTEM = """You see one picture: the part of the user's screen that they drew a box around. Answer about this picture only.
 Reply with the answer itself, in plain words without markdown, and as short as the question allows. If the picture does not show it, say so.
@@ -33,12 +33,34 @@ def sized(img: Image.Image) -> Image.Image:
     return img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.Resampling.LANCZOS) if k > 1.2 else img
 
 
-def thumbnail(img: Image.Image) -> str:
+def thumbnail(img: Image.Image, most: tuple[int, int] = (1000, 360)) -> str:
     small = img.copy()
-    small.thumbnail((1000, 360), Image.Resampling.LANCZOS)
+    small.thumbnail(most, Image.Resampling.LANCZOS)
     out = io.BytesIO()
     small.save(out, "PNG")
     return base64.b64encode(out.getvalue()).decode()
+
+
+def small(img: Image.Image) -> bytes:
+    """A picture of the whole screen that takes little memory."""
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+def pair(before: bytes, after: bytes) -> list[str]:
+    """Two pictures of the part that changed, to compare them. Empty when nothing did."""
+    old, new = (Image.open(io.BytesIO(b)).convert("RGB") for b in (before, after))
+    if old.size != new.size:
+        return []
+    box = ImageChops.difference(old, new).convert("L").point(lambda v: 255 * (v > 28)).filter(ImageFilter.MinFilter(3)).getbbox()
+    if not box:
+        return []
+    w, h = old.size
+    cw, ch = max(box[2] - box[0] + 60, w // 3), max(box[3] - box[1] + 60, h // 3)  # with something around it, so it can be recognised
+    cw, ch = min(w, max(cw, ch * 16 // 10)), min(h, max(ch, cw * 10 // 16))
+    x, y = (max(0, min((box[i] + box[i + 2]) // 2 - c // 2, full - c)) for i, c, full in ((0, cw, w), (1, ch, h)))
+    return [thumbnail(p.crop((x, y, x + cw, y + ch)), (900, 600)) for p in (old, new)]
 
 
 def answer(lines: list[str]) -> str:

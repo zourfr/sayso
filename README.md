@@ -23,6 +23,7 @@ result.
 - **Asks first:** before things that are hard to undo, such as sending, deleting, buying or signing in. Only Turbo mode skips
   most of these questions, and you turn that on yourself.
 - **Quick:** many small requests (open an app, set the volume, start a timer) need no AI at all.
+- **In your language:** quick actions also work in Spanish, French, German or Vietnamese.
 - **Learns how you speak:** correct a misheard name once and it remembers. Say “No, I meant Brave” when it got you wrong.
 - **Your choice of AI:** a free key from Gemini or Groq, a service you already pay for, or a model on your own PC.
 
@@ -40,7 +41,7 @@ result.
 
 For Windows 10 or 11. No administrator rights are needed.
 
-1. Download `Sayso-1.3.0.msi` or `Sayso-1.3.0.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
+1. Download `Sayso-1.4.0.msi` or `Sayso-1.4.0.exe` from [Releases](https://github.com/zourfr/sayso/releases/latest). Both
    install the same app.
 2. Run it. It installs for your account only, adds Sayso to the Start menu and opens it.
 
@@ -51,7 +52,7 @@ virus scanners are also wary of new, unsigned files. To check that your download
 PowerShell, in the folder where the file is:
 
 ```powershell
-Get-FileHash .\Sayso-1.3.0.msi -Algorithm SHA256
+Get-FileHash .\Sayso-1.4.0.msi -Algorithm SHA256
 ```
 
 The long code must be the same as the SHA-256 shown on the release page (capital or small letters don't matter). If it is
@@ -92,6 +93,7 @@ server that works like OpenAI's. See [Connectors](docs/GUIDE.md#connectors).
 | Teaching Sayso | `remember that my dog is called Mochi` · `when I say work time, open Claude and mute` · `watch me do this` · `save this layout as work` · `set up my work layout` |
 | Focus | `focus for 25 minutes and close Discord` |
 | Your PC | `why is my PC slow?` · `close Lively completely` · `save my setup` |
+| One after another | `after this, message Sam: I'm on my way` · `same again, but for Mira` |
 | Any other task | `reply to the last message that I'll be late` · `make the selected text shorter` |
 
 More in the [guide](docs/GUIDE.md).
@@ -102,7 +104,7 @@ Both are behind the mode button in the bar.
 
 | Way of working | What happens |
 | --- | --- |
-| **Hands-on** | Sayso uses your mouse and keyboard. Move the mouse and it waits. |
+| **Hands-on** | Sayso uses your mouse and keyboard. Move the mouse and it waits, then goes on when you leave it still. |
 | **Alongside** | Sayso works in one window while you use another, and leaves your mouse alone. It asks when a step needs your mouse. |
 | **Show me** | Sayso points and explains, one step at a time. You do the clicking. |
 
@@ -117,7 +119,7 @@ Turbo is turned on by hand only, never by voice.
 
 ## Safety
 
-- **Stop at any time:** press Esc twice, or the Stop button. Move the mouse and Sayso waits.
+- **Stop at any time:** press Esc twice, or the Stop button. Move the mouse and Sayso waits. If you click or type, it waits until you press Continue.
 - Some things are refused outright, such as commands that wipe files, and acting in password managers or Windows Security.
 - List apps and sites under **Never touch these apps or sites**. Sayso does nothing there and blacks them out of its pictures.
 - Even in Turbo, shutting down, restarting, hibernating and signing out ask first.

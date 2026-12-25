@@ -1,6 +1,6 @@
 # Sayso guide
 
-Say or type the examples in `this style`. Quick actions work in English.
+Say or type the examples in `this style`. Quick actions work in English, and in [a second language](#a-second-language) you choose.
 
 [First steps](#first-steps) · [Talking and typing](#talking-and-typing) · [Plans and reminders](#plans-and-reminders) ·
 [While I'm away](#while-im-away) · [Tell me when](#tell-me-when) · [Instant actions](#instant-actions-without-ai) ·
@@ -9,8 +9,8 @@ Say or type the examples in `this style`. Quick actions work in English.
 [Find my file](#find-my-file) · [Window layouts](#window-layouts) · [Focus time](#focus-time) · [Study helper](#study-helper) ·
 [Messages](#messages) · [Ask about a part of the screen](#ask-about-a-part-of-the-screen) · [Your day](#your-day) · [Remember things](#remember-things) · [Documents and files](#documents-and-files) ·
 [Slow PC](#slow-pc) · [Move to another PC](#move-to-another-pc) ·
-[Dictation](#dictation) · [Click by number](#click-by-number) · ["This"](#this) · [Modes and ways](#modes-and-ways) ·
-[Connectors](#connectors) · [Order and jobs](#order-and-jobs) · [Practice window](#practice-window) · [Updates](#updates) ·
+[Dictation](#dictation) · [A second language](#a-second-language) · [Click by number](#click-by-number) · ["This"](#this) · [Modes and ways](#modes-and-ways) ·
+[Connectors](#connectors) · [Order and jobs](#order-and-jobs) · [Practice window](#practice-window) · [How it's going](#how-its-going) · [Updates](#updates) ·
 [Troubleshooting](#troubleshooting) · [Shortcuts](#shortcuts) · [Uninstall and downgrade](#uninstall-and-downgrade)
 
 ## First steps
@@ -19,7 +19,7 @@ Say or type the examples in `this style`. Quick actions work in English.
 2. A small bar sits at the top of the screen. Type a task and press Enter.
 3. Try `open Notepad and write a short poem about rain`, `volume 40`, `sum up this page`.
 
-The gear opens the settings: General, Voice, Connectors, Safety and Memory. **Check that everything works** tries your keys,
+The gear opens the settings: General, Voice, Connectors, Safety and Memory. **Check everything** tries your keys,
 apps and microphone.
 
 In **Settings > Memory** you can add notes for apps and sites, one per line, such as `Gmail: sign emails with Best, Sam`.
@@ -41,6 +41,12 @@ In **Settings > Memory** you can add notes for apps and sites, one per line, suc
   "glow", I mean Claude. Sayso adds these lines when you correct it. Delete a line to make it forget.
 - Speaking another language: Sayso shows what it heard first, so you can correct it.
 - While it works, move the mouse or start talking and it waits. Say what should change: `not that one, the blue one`.
+- A card says why it waits. If you only bumped the mouse, Sayso goes on after 5 seconds. Press **Wait for me** to keep it waiting.
+  If you clicked or typed, it waits until you press **Continue**. **Stop** ends the task.
+- `after this, message Sam: I'm on my way` waits its turn and starts when the task is done. If the task fails, say `next` to start
+  it anyway, or `clear the line`.
+- `same again, but for Mira` · `do the same with Spotify` does the last task again with that change.
+- **Before and after** under a result shows what changed on the screen.
 - Undo the last task: `undo that`.
 
 Say `what can I say?` for examples. They fit the app in front of you.
@@ -140,6 +146,8 @@ These are done at once and use none of your free requests.
 | Say | What happens |
 | --- | --- |
 | `open Claude and Brave, close Notepad and maximize Word` | Done one after the other |
+| `open Brave` | Brings its window to the front if it is open, or starts it. `open a new Brave window` opens another one |
+| `search for shoes in Brave` · `open youtube and search for lofi` · `find budget on this page` | Searches there |
 | `minimize this window` · `keep Notepad on top` · `next desktop` | Windows |
 | `volume 40` · `brightness 30` · `dark mode` · `next song` · `mute my microphone` | PC controls |
 | `shut down` · `hibernate` · `cancel the shutdown` | Shutting down asks first |
@@ -268,6 +276,14 @@ It shows a timer and closes the apps you named. It cannot turn on Do Not Disturb
 Click in any text box, hold **F8**, speak and let go. Your words are typed there. You can change the key or turn it off under
 **Hold to dictate into any text box** in Settings. The talk key and the dictation key should differ.
 
+## A second language
+
+Choose Español, Français, Deutsch or Tiếng Việt in **Settings > Voice > Quick actions also in**. Then everyday requests in that
+language need no AI either: opening and closing apps, volume, searches, reminders, messages and shutting down. English keeps
+working. Anything else goes to the AI, as before.
+
+`abre Brave` · `mets le volume à 40` · `erinnere mich um 18 Uhr an Sport` · `nhắc tôi 5 phút nữa gọi mẹ`
+
 ## Click by number
 
 - `show numbers` puts a number on each button and field.
@@ -324,6 +340,12 @@ Models on your PC are slower and make more mistakes.
 
 Say `open the practice window`. It is a pretend app to try Sayso on. Nothing in it is saved or sent.
 
+## How it's going
+
+**Settings > General > How it's going**, or say `how's it going`. It shows how many tasks were finished, stopped or didn't work, how
+long they took, and how long Sayso waited for busy services or for you. These are numbers only, for the last 30 days, and stay on
+your PC. Nothing is counted when past tasks are not kept. **Count from zero** clears it.
+
 ## Updates
 
 Once a day, when it starts, Sayso looks on GitHub for a newer version and shows what is new. To look yourself, say `check for
@@ -345,6 +367,8 @@ You can also run a newer `.msi` or `.exe` yourself. Running the same one again r
   apps. In Settings > Voice, choose a microphone or **Automatic**.
 - **"Busy" or used up:** free plans have limits. Wait, add another connector, or use instant actions.
 - **Admin windows:** Sayso cannot control apps that run as administrator. Do those steps yourself.
+- **Games and apps with buttons Sayso can't read:** it takes a closer look before it clicks. After three tries on one spot it stops
+  and asks. Point at the button and say `click this`.
 - **Wrong click:** press Esc twice, then try **Rehearse** or **Show me**.
 - **Something else:** look at `%LOCALAPPDATA%\Sayso\log.txt`. It holds what you asked for, so read it before you share it.
 

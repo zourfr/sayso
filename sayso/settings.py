@@ -12,6 +12,8 @@ import winreg
 from datetime import datetime
 from pathlib import Path
 
+from . import going, tongues
+
 FOLDER = Path(os.environ.get("LOCALAPPDATA", ".")) / "Sayso"
 # Turbo is no choice here: it is never written down, so a restart always ends it.
 CHOICES = {"mode": ("auto", "always", "plan"), "model": ("Fast", "Smart"), "theme": ("auto", "light", "dark"),
@@ -25,7 +27,7 @@ _SERVICES = [{"id": "gemini", "jobs": list(_JOBS)}, {"id": "openrouter", "jobs":
              {"id": "lmstudio", "jobs": ["tasks", "teach"]}, {"id": "custom", "jobs": ["tasks", "teach"]}]  # in the order they are asked, with what each one does
 DEFAULTS = {**{k: v[0] for k, v in CHOICES.items()}, "place": "center", "speak": False, "instructions": "", "never": "", "or_model": "", "local_model": "", "keys": [], "services": _SERVICES, "mic": "", "board": [], "early": True, "mic_ready": False, "steps": False,
             "reminders": [], "plans": [], "facts": [], "offered": [], "ran": [], "layouts": {}, "clips": False, "howtos": [], "looked": "", "texts": [], "learn": True, "learned": [], "teach": False, "allowed": [], "history": True, "language": "", "usage": {"day": "", "keys": {}}, "speed": {},
-            "routines": [], "recent": [], "words": "", "app_notes": "", "names": True, "trusted": [], "seen": "", "updating": ""}  # seen: the version whose news was shown; updating: the one that is being installed
+            "routines": [], "recent": [], "words": "", "app_notes": "", "names": True, "trusted": [], "seen": "", "updating": "", "second": "", "runs": []}  # seen: the version whose news was shown; updating: the one that is being installed
 _saving = threading.Lock()
 _BEFORE = {"act": ("auto", False), "show": ("plan", False), "teach": ("auto", True)}  # the modes up to version 0.6
 _RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -52,7 +54,7 @@ class Settings(dict):
         for name, value in saved.items() if isinstance(saved, dict) else ():
             if name == "mode" and value in list(_BEFORE):  # a list, as a broken value may have no hash
                 value, self["teach"] = _BEFORE[value]
-            if name in ("routines", "facts", "recent", "board", "keys", "reminders", "plans", "ran", "howtos", "texts", "learned", "allowed") and isinstance(value, list):
+            if name in ("routines", "facts", "recent", "board", "keys", "reminders", "plans", "ran", "howtos", "texts", "learned", "allowed", "runs") and isinstance(value, list):
                 value = [v for v in value if self._fits(name, [v])]  # one bad entry does not lose the rest
             if self._fits(name, value):
                 self[name] = value
@@ -114,6 +116,10 @@ class Settings(dict):
             return isinstance(value, str) and re.fullmatch(r"[\w./:-]*", value, re.A) is not None and len(value) <= 200
         if name == "or_model":  # the name of an OpenRouter model, such as maker/model:free
             return isinstance(value, str) and re.fullmatch(r"([\w.~-]+/[\w.:-]+)?", value, re.A) is not None and len(value) <= 100
+        if name == "runs":  # how the last tasks went, only numbers
+            return isinstance(value, list) and all(map(going.fits, value))
+        if name == "second":  # the other language of the quick actions
+            return value in ("", *tongues.NAMES)
         if name in ("recent", "trusted", "facts", "offered"):
             return isinstance(value, list) and all(isinstance(r, str) for r in value)
         return name in DEFAULTS and type(value) is type(DEFAULTS[name])
