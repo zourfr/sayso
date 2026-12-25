@@ -10,7 +10,9 @@ A free, open-source AI assistant for Windows 10 and 11, by Zour.
 
 [**Download**](https://github.com/zourfr/sayso/releases/latest) · [Guide](docs/GUIDE.md) · [Privacy](docs/PRIVACY.md) · [Changelog](CHANGELOG.md)
 
-![The Sayso bar at the top of the screen](docs/pictures/pill.png)
+[<img src="docs/pictures/intro.jpg" width="820" alt="Watch the Sayso introduction video, 52 seconds, with music">](docs/intro.mp4)
+
+[**Watch the video**](docs/intro.mp4) (52 seconds, with music). The scenes are made for the film, and shortened.
 
 </div>
 
@@ -22,6 +24,8 @@ result.
   most of these questions, and you turn that on yourself.
 - **Quick:** many small requests (open an app, set the volume, start a timer) need no AI at all.
 - **Your choice of AI:** a free key from Gemini or Groq, a service you already pay for, or a model on your own PC.
+
+![The Sayso bar at the top of the screen](docs/pictures/pill.png)
 
 ![The home card with things you can ask](docs/pictures/home.png)
 

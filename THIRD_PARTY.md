@@ -169,3 +169,13 @@ THE DATA FILES OR SOFTWARE.
 Except as contained in this notice, the name of a copyright holder shall not be used in advertising or otherwise to
 promote the sale, use or other dealings in these Data Files or Software without prior written authorization of the
 copyright holder.
+
+## The introduction video
+
+`docs/intro.mp4` is not part of the app, and its music and sounds are not under Sayso's MIT license.
+
+- Music: "Silver Lining" by Michael Ramir C., from Mixkit, under the
+  [Mixkit Stock Music Free License](https://mixkit.co/license/#musicFree).
+- Sound effects: Mixkit, under the [Mixkit Sound Effects Free License](https://mixkit.co/license/#sfxFree), and Kenney
+  (kenney.nl), CC0.
+- Made with Remotion. The GitHub mark is a trademark of GitHub, Inc. Windows and Notepad belong to Microsoft.
