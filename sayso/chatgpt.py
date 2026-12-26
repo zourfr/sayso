@@ -378,9 +378,9 @@ class ChatGPT:
 
     service, cut = "chatgpt", False
 
-    def __init__(self, login: Login, level: str = "Fast") -> None:
+    def __init__(self, login: Login, level: str = "Fast", own: str = "") -> None:
         self.login, self.base = login, login.api
-        self.models = self.lineup_of(login, level)
+        self.models = self.lineup_of(login, level, own)
         self.model = self.models[0]
         self.calls = 0
         self._who = (self.base, hash(login.id))
@@ -395,11 +395,13 @@ class ChatGPT:
         return exc
 
     @staticmethod
-    def lineup_of(login: Login, level: str) -> tuple:
+    def lineup_of(login: Login, level: str, own: str = "") -> tuple:
         slugs = [m["slug"] for m in login.models]
+        if own in slugs:
+            return (own,)  # no other one uses up the plan unasked
         small = [s for s in slugs if _SMALL.search(s)]
         big = [s for s in slugs if s not in small]
-        first, second = (big, small) if level == "Smart" else (small, big)
+        first, second = (big, small) if level == "Smart" else (small, small[1:] or big)  # a big one uses up the plan sooner
         return tuple([*first[:1], *second[:1]] if first and second else slugs[:2])
 
     def lineup(self, model: str = "") -> list[str]:

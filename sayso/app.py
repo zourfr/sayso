@@ -20,7 +20,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import extras  # first: it loads the do_ files
-from . import blanks, complete, day, direct, do_facts, do_files, do_windows, early, edits, going, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, tongues, undo, updates, voicecheck, vault, voice, watched, winio
+from . import blanks, choices, complete, day, direct, do_facts, do_files, do_windows, early, edits, going, instant, known as about, message, names, opening, orders, plans, pointed, safety, settings, snip, tongues, undo, updates, voicecheck, vault, voice, watched, winio
 from .board import Board
 from .commands import Command, describe, parse, verb_of
 from .agent import EVERY, Agent, Interrupted, Plan, Stopped
@@ -49,9 +49,9 @@ TURBO_SECONDS = 3600  # then it is Auto again
 AGAIN = re.compile(r"(?:please )?(?:do|run|repeat) (?:that|it|this)(?: again| once more)?|(?:once more|one more time|again)", re.I)
 
 # Shown once after an update, with the version it belongs to.
-NEWS = "1.4.0", ("Sayso 1.4.0 finishes what it starts\n\n"
-                 "It takes a closer look before it clicks in games, and tells you why it waits. “Open Brave” brings the open window to the front.\n\n"
-                 "New: say “After this, …” while it works, “Same again, but for Mira”, or “How's it going”.")
+NEWS = "1.4.1", ("Sayso 1.4.1 lets you choose the model\n\n"
+                 "Settings > Connectors: open one and press Model. The list has only the models you can use, and Sayso checks that by itself.\n\n"
+                 "ChatGPT on Fast now stays with small models, so your plan lasts longer.")
 ABOUT_UPDATES = re.compile(r"(?:please |can you |could you )*(?:(?:update|upgrade) (?:sayso|yourself)(?: now)?|(?:check|look) for (?:(?:a |an |any )?(?:new(?:er)? )?sayso (?:updates?|versions?)"
                            r"|(?:a |an |any )?(?:new(?:er)? )?(?:updates?|versions?) (?:for|of|to) (?:sayso|yourself))|is (?:there|sayso) (?:(?:a |an |any )?(?:new(?:er)? )?(?:sayso )?(?:update|version)"
                            r"(?: (?:for|of|to) (?:sayso|you))|up to date))(?: please)?", re.I)
@@ -296,6 +296,10 @@ class App:
             threading.Thread(target=self._test, args=(m["service"],), daemon=True).start()
         elif kind == "key_add":
             threading.Thread(target=self._try_key, args=(m["key"], m["service"], m.get("base", ""), m.get("model", "")), daemon=True).start()
+        elif kind == "models":  # a card was opened, or the user wants its list made anew
+            threading.Thread(target=self._look_models, args=(m["of"], bool(m.get("again"))), daemon=True).start()
+        elif kind == "choose":
+            threading.Thread(target=self._choose, args=(m["of"], " ".join(m["model"].split())), daemon=True).start()
         elif kind == "key_name":
             self.keys.rename(m["id"], m["name"])
         elif kind == "job":
@@ -534,6 +538,78 @@ class App:
         if tell and was != (self.keys.local, True):
             self.services()
 
+    def _look_models(self, of: str, again: bool = False) -> None:
+        """Finds out which models a service has for the user, when it is time or `again` when they ask. Free, except for a word from each of Google's and Groq's."""
+        if of == "ollama":
+            self._look_local()
+            return
+        k, what = self.keys.holder(of), "all" if again else self.keys.due(of)
+        if not k or not what or of in self.keys.looking:
+            return
+        self.keys.looking.add(of)
+        self.keys.said.pop(of, None)
+        self.services()
+        made = []
+
+        def make():
+            made.append(self._member(k))
+            return made[-1]
+
+        try:
+            found = choices.usable(k["service"], make, self.keys.models(of) if what == "busy" else ())
+            if not found:
+                raise ModelError(f"{self.keys.label(k['id'])} has no model that Sayso can use now.")
+            self.keys.keep_found(of, found, what == "busy")
+        except ModelError as exc:
+            note(f"The models of {k['service']}: {exc}")
+            self.keys.said[of] = str(exc)
+        except Exception:
+            note(f"The models of {k['service']} could not be listed", trace=True)
+            self.keys.said[of] = WRONG
+        finally:
+            self.keys.asked[of] = time.monotonic()
+            self.keys.looking.discard(of)
+            self.keys.count(k["id"], sum(m.calls for m in made))
+            self.services()
+
+    def _choose(self, of: str, model: str) -> None:
+        """Another model for a service, or "" to let Sayso choose. One that didn't answer yet is tried first, with one word."""
+        k = self.keys.holder(of)
+        if not k:
+            return
+        known = next((m for m in self.keys.models(of) if m["name"] == model), None)
+        self.keys.said.pop(of, None)
+        self.keys.trying[of] = model
+        verdict, said = "yes", ""
+        try:
+            if model and not settings.MODEL.fullmatch(model):
+                verdict, said = "no", "That isn't the name of a model."
+            elif model and of != "ollama" and not (k["service"] in choices.TRIED and known and not known["busy"]):
+                self.services()
+                member = self._member(k)
+                try:
+                    verdict, said = choices.attempt(member, model)
+                finally:
+                    member.close()
+                    self.keys.count(k["id"], member.calls)
+            if self.keys.trying.get(of) != model:
+                return  # another one was picked meanwhile
+            if verdict != "no":
+                self.keys.choose(of, model)
+        except Exception:
+            note(f"The model of {k['service']} could not be changed", trace=True)
+            verdict, said = "no", WRONG
+        if self.keys.trying.get(of) != model:
+            return
+        title = known["title"] if known else model
+        if verdict == "no":
+            note(f"{model} was not taken for {k['service']}: {said}")
+            self.keys.said[of] = f"{title} can't be used. {re.split(' (?:Choose|Change|Switch) ', said)[0]}"
+        elif verdict == "busy":
+            self.keys.said[of] = f"{title} is chosen, but it couldn't be tried yet. {said}"
+        del self.keys.trying[of]
+        self.services()
+
     def _test(self, service: str) -> None:
         """Asks a service whether it would answer. Uses up nothing of a limit, except for one word from ChatGPT."""
         for k in self.keys.of(service):
@@ -560,15 +636,15 @@ class App:
 
     def _member(self, k: dict, model: str = ""):
         """Who answers for a key. `model`: the one of Google's to use."""
-        key, level = self.keys.secret[k["id"]], self.saved["model"]
+        key, level, own = self.keys.secret[k["id"]], self.saved["model"], self.keys.own(k)
         if k["service"] == "gemini":
-            return Gemini(key, model or MODELS[level])
+            return Gemini(key, model or own or MODELS[level])
         if k["service"] == "chatgpt":
             from .chatgpt import ChatGPT
-            return ChatGPT(self.keys.login, level)
+            return ChatGPT(self.keys.login, level, own)
         if k["service"] == "ollama":
-            return Ollama(self.saved["local_model"])
-        return Chat(k["service"], key, level, self.saved["or_model"] if k["service"] == "openrouter" else k.get("model", ""), k.get("base", ""))
+            return Ollama(own)
+        return Chat(k["service"], key, level, own, k.get("base", ""))
 
     def _team(self, job: str) -> Team:
         """Everyone who does this job, in the user's order, with each of their keys."""

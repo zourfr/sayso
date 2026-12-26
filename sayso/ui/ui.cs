@@ -958,7 +958,6 @@ public static partial class Ui {
     Get<CheckBox>(pill, "Names").IsChecked = B(m, "names");
     Get<TextBox>(pill, "Words").Text = S(m, "words");
     Get<TextBox>(pill, "AppNotes").Text = S(m, "app_notes");
-    ownModel = S(m, "or_model");
     loading = false;
     Lists(m);
     Notes();

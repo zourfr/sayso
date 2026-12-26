@@ -25,6 +25,14 @@ ORDERS = ("The user is speaking to an assistant on their Windows PC. Often it is
 STAND_INS = {"gemini-3.8-flash": ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"),
              "gemini-3.5-flash-lite": ("gemini-3.1-flash-lite", "gemini-3.7-flash")}
 JUDGE = "gemini-decision-2"
+
+
+def stand_ins(model: str) -> tuple:
+    """Who helps out for a model. For one that the user chose out of the list, the small ones do."""
+    small = MODELS["Fast"]
+    return STAND_INS.get(model) or (tuple(m for m in (small, *STAND_INS[small]) if m != model) if model.startswith("gem") else ())
+
+
 SILENCE = 12.0  # seconds without a word before another model is asked
 LAST_SILENCE = 30.0  # the same when there is nobody left to ask
 OVERLOADED = 180.0  # how long a model that was overloaded or silent is left alone
@@ -196,6 +204,9 @@ def key_state(key: str, base: str, models: tuple) -> tuple[str, float]:
 def _problem(status: int, retry_after: str = "", body: str = "") -> ModelError:
     told = _how_long(retry_after, body)
     if status == 429:
+        limits = re.findall(r"\blimit: (\d+)", body)
+        if limits and not any(map(int, limits)):  # not used up: there never was anything
+            return ModelError("Google doesn't offer this model to your free key. Choose another one in Settings, under Connectors.", rest=3600)
         if "PerDay" in body:
             return used_up("You've used today's free limit for this option. Switch between Smart and Fast in "
                            "Settings, or try again tomorrow.", told)
@@ -205,7 +216,7 @@ def _problem(status: int, retry_after: str = "", body: str = "") -> ModelError:
     if status >= 500:  # "overloaded" does not say when it ends, and usually lasts for minutes
         return ModelError(BUSY, 2.0 if told is None else told, rest=OVERLOADED)
     if status == 404:
-        return ModelError("Your Gemini key can't use this option. Switch between Smart and Fast in Settings.", rest=3600)
+        return ModelError("Your Gemini key can't use this model. Choose another one in Settings, under Connectors.", rest=3600)
     if status in (401, 403):
         return refused("Google didn't accept your Gemini key. Change it in Settings, under Connectors.")
     return ModelError("Google couldn't use that request. Try again. If it keeps happening, change your Gemini key "
@@ -230,7 +241,7 @@ class Gemini:
     def lineup(self, model: str = "") -> list[str]:
         """The models to ask, best first. One that is known to be overloaded or used up comes after the others."""
         model = model or self.model
-        return sorted((model, *STAND_INS.get(model, ())), key=lambda m: not self.ready(m))
+        return sorted((model, *stand_ins(model)), key=lambda m: not self.ready(m))
 
     def _failed(self, model: str, exc: ModelError) -> ModelError:
         if exc.rest is not None:
@@ -271,8 +282,8 @@ class Gemini:
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [
                 *([{"inline_data": {"mime_type": "image/jpeg", "data": jpeg(img)}}] if img else []), {"text": context}]}],
-            "generationConfig": {"maxOutputTokens": 2600 if img else 8000, "temperature": 0.2, "thinkingConfig": {
-                "thinkingLevel": "low"}},
+            "generationConfig": {"maxOutputTokens": 2600 if img else 8000, "temperature": 0.2,
+                                 **({} if model.startswith("gemma") else {"thinkingConfig": {"thinkingLevel": "low"}})},  # Gemma has no levels
         }
         self.calls += 1
         finish, held = "", ""

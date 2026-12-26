@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 1.4.1
+
+- Choose the model for each connector: open one in Settings > Connectors and press **Model**. The list fills itself and has only
+  models you can use. Google's and Groq's are each tried with one word first, because they also list models that a free key can't
+  use. For the others, only the one you pick is tried.
+- **Automatic** stays the default and shows which model it uses now.
+- A chosen ChatGPT or paid model is asked alone, so a bigger one never steps in. When it's busy, your next connector does.
+- ChatGPT on Fast now stays with small models, also when the first one is busy.
+- Fixed: the message that a key wasn't accepted could vanish, and an opened connector could end up out of view.
+
 ## 1.4.0
 
 Finishes what it starts:

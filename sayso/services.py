@@ -20,7 +20,7 @@ import httpx
 from PIL import Image
 
 from .commands import whole_lines
-from .model import BASE, LAST_SILENCE, MODELS, OVERLOADED, RISK, STAND_INS, SYSTEM, Gemini, Heard, ModelError, _how_long, _left, jpeg, refused, used_up
+from .model import BASE, LAST_SILENCE, MODELS, OVERLOADED, RISK, SYSTEM, Gemini, Heard, ModelError, _how_long, _left, jpeg, refused, stand_ins, used_up
 
 NAMES = {"gemini": "Google", "groq": "Groq", "openrouter": "OpenRouter", "chatgpt": "ChatGPT", "ollama": "Ollama",
          "openai": "OpenAI", "anthropic": "Anthropic", "deepseek": "DeepSeek", "lmstudio": "LM Studio", "custom": "Your own address"}
@@ -102,18 +102,23 @@ def _shorter(context: str, room: int) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def pick(models: list) -> tuple:
-    """The few free models to ask, best first, out of OpenRouter's whole list. The router comes last."""
-    def sees(m: dict) -> bool:
-        kind = m.get("architecture") or {}
-        return "image" in (kind.get("input_modalities") or ()) and (kind.get("output_modalities") or ["text"]) == ["text"]
+def _sees(m: dict) -> bool:
+    kind = m.get("architecture") or {}
+    return "image" in (kind.get("input_modalities") or ()) and (kind.get("output_modalities") or ["text"]) == ["text"]
 
-    good = [m for m in models if str(m.get("id")).endswith(":free") and sees(m)
+
+def free(models: list) -> list:
+    """The free ones that can work with a screen, best first, out of OpenRouter's whole list."""
+    good = [m for m in models if str(m.get("id")).endswith(":free") and _sees(m)
             # these judge or read, or are too small to follow orders about a screen
             and not re.search(r"guard|safety|moderation|ocr|embed|nano|tiny", m["id"])]
     good.sort(key=lambda m: (next((n for n, p in enumerate(_FIRST) if m["id"].startswith(p)), len(_FIRST)), -(m.get("created") or 0)))
-    router = [ROUTER for m in models if m.get("id") == ROUTER and sees(m)]
-    return (*(m["id"] for m in good[:5]), *router[:1])
+    return good
+
+
+def pick(models: list) -> tuple:
+    """The few free models to ask, best first. The router comes last."""
+    return (*(m["id"] for m in free(models)[:5]), *[ROUTER for m in models if m.get("id") == ROUTER and _sees(m)][:1])
 
 
 def look_up(base: str, http: httpx.Client) -> None:
@@ -130,11 +135,14 @@ def look_up(base: str, http: httpx.Client) -> None:
 
 def models_of(service: str, level: str, own_model: str = "", base: str = "") -> tuple:
     if service == "gemini":
-        return (MODELS[level], *STAND_INS[MODELS[level]])
+        model = own_model or MODELS[level]
+        return (model, *stand_ins(model))
     if service in _OWN:
         return (own_model,) if own_model else _free.get(base or _BASES.get(service, ""), (0, ()))[1][:1] or ("default",)
     if service != "openrouter":
-        return _MODELS[service][level]
+        if own_model and service != "groq":
+            return (own_model,)  # it costs money, so only the one the user chose
+        return tuple(dict.fromkeys(m for m in (own_model, *_MODELS[service][level]) if m))
     if own_model and not own_model.endswith(":free"):
         return (own_model,)  # a paid one: the user chose who may see the screen, so no other model steps in
     free = _free.get(base or _BASES[service], (0, ()))[1] or _SPARE
@@ -300,9 +308,11 @@ class Chat:
         # Thinking that can't be turned off counts against the limit, so it gets room of its own.
         body["max_completion_tokens" if service in ("groq", "openai") else "max_tokens"] = most + (4000 if service in ("anthropic", "openai", *_OWN) else 0)
         if service == "groq":
-            body["reasoning_effort"] = "none"
+            if "qwen" in model:  # the others don't know this word
+                body["reasoning_effort"] = "none"
         elif service == "openai":
-            body["reasoning_effort"] = "low" if "sol" in model else "none"  # Sol has no "none"
+            if not model.startswith(("gpt-4", "chatgpt")):  # those don't think
+                body["reasoning_effort"] = "none" if "luna" in model else "low"  # Sol has no "none"
         elif service == "deepseek":
             body["thinking"] = {"type": "disabled"}
         elif service == "openrouter":
@@ -463,7 +473,7 @@ class Team:
 
     @staticmethod
     def _all(member) -> tuple:
-        return getattr(member, "models", None) or (member.model, *STAND_INS.get(member.model, ()))
+        return getattr(member, "models", None) or (member.model, *stand_ins(member.model))
 
     @property
     def everyone(self) -> list:

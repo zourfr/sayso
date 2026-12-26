@@ -11,8 +11,10 @@ from datetime import date
 from statistics import median
 
 from . import ollama, vault
+from .choices import HERE, TRIED
 from .model import _left, key_state
 from .services import NAMES, NOKEY, base_of, check_address, models_of
+from .settings import MODEL
 
 JOBS = ("tasks", "teach", "speech", "safety")
 CAN = {"gemini": JOBS, "openrouter": ("tasks", "teach", "safety"), "groq": JOBS, "chatgpt": ("tasks", "teach"), "ollama": ("tasks", "teach", "safety"),
@@ -31,6 +33,9 @@ NOTES = {"chatgpt": "Every step counts towards the limits of your ChatGPT plan. 
          "deepseek": "Pictures of your screen go to DeepSeek. This costs money for every task. It can't write down speech.",
          "lmstudio": "Runs on this PC. Start the server in LM Studio and load a model that can see pictures, with room for at least 8000 tokens.",
          "custom": "Pictures of your screen, and your voice for speech, go to whoever runs that address. A paid service costs money for every task. The model must be able to see pictures."}
+THEN = {"gemini": "When it is busy, a small one of Google's steps in, then your next connector.",
+        "groq": "When it is busy, Groq's usual one steps in, then your next connector.", "openrouter": "When a free one is busy, another free one steps in. A paid one is asked alone."}
+ALONE = "Only this one is asked, so no bigger one uses up more. When it is busy, your next connector steps in."
 MOST = 10  # keys of one service
 
 
@@ -47,6 +52,11 @@ class Keys:
         self.local: list[dict] | None = None  # the models of Ollama, None while it was not looked at or isn't running
         self.looked = False
         self.tried: dict[str, tuple[str, float]] = {}  # what the last test of each one said, and when
+        # For each service, or each address of the user's own: what goes on with its list of models.
+        self.looking: set[str] = set()  # its list is being made
+        self.trying: dict[str, str] = {}  # the model that was picked and is being tried
+        self.said: dict[str, str] = {}  # what went wrong with either
+        self.asked: dict[str, float] = {}  # when its list was last looked at, since Sayso runs
         listed = {k["id"] for k in saved["keys"]}
         if "chatgpt" not in listed and vault.load(f"{vault.CHATGPT} token 1"):
             saved["keys"] = [*saved["keys"], {"id": "chatgpt", "service": "chatgpt", "name": "ChatGPT"}]
@@ -109,12 +119,14 @@ class Keys:
             if key != NOKEY:
                 vault.save(key, vault.place(new))
             self.secret[new] = key
+            self._forget_found(service)
             self.saved.set("keys", [*self.saved["keys"], {"id": new, "service": service, "name": self._name(service), **more}])
 
     def connect(self, service: str) -> None:
         """One without a key: it is there from now on."""
         with self.lock:
             self.secret[service] = self._secret({"id": service, "service": service})
+            self._forget_found(service)
             if not any(k["id"] == service for k in self.saved["keys"]):
                 self.saved.set("keys", [*self.saved["keys"], {"id": service, "service": service, "name": NAMES[service]}])
 
@@ -129,6 +141,7 @@ class Keys:
             if secret := self.secret.pop(key, None):
                 if key not in KEYLESS and secret != NOKEY:
                     vault.delete(vault.place(key))
+                self._forget_found(next((k["service"] for k in self.saved["keys"] if k["id"] == key), ""), key)
                 self.saved.set("keys", [k for k in self.saved["keys"] if k["id"] != key])
 
     def move(self, key: str, by: int) -> None:
@@ -156,6 +169,86 @@ class Keys:
         with self.lock:
             self.saved.set("services", [{**s, "jobs": [j for j in CAN[service] if (on if j == job else j in s["jobs"])]}
                                         if s["id"] == service else s for s in self.saved["services"]])
+
+    # -- which model each one uses. `of`: a service, or the id of an address of the user's own
+    def holder(self, of: str) -> dict | None:
+        return next((k for k in self.saved["keys"] if of in (k["id"], k["service"]) and k["id"] in self.secret), None)
+
+    def own(self, k: dict) -> str:
+        """The model the user chose for this key's service, or "" when Sayso chooses."""
+        service = k["service"]
+        return (self.saved["local_model"] if service == "ollama" else self.saved["or_model"] if service == "openrouter" else
+                k.get("model", "") if service == "custom" else self.saved["chosen"].get(service, ""))
+
+    def choose(self, of: str, model: str) -> None:
+        if model and not MODEL.fullmatch(model):
+            raise ValueError("That isn't the name of a model.")
+        with self.lock:
+            if of in ("ollama", "openrouter"):
+                self.saved.set("local_model" if of == "ollama" else "or_model", model)
+            elif of in CAN:
+                rest = {s: m for s, m in self.saved["chosen"].items() if s != of}
+                self.saved.set("chosen", {**rest, of: model} if model else rest)
+            else:
+                self.saved.set("keys", [{**{x: v for x, v in k.items() if x != "model"}, **({"model": model} if model else {})} if k["id"] == of else k
+                                        for k in self.saved["keys"]])
+
+    def _forget_found(self, *of: str) -> None:
+        """Another key or account may use other models."""
+        if any(o in self.saved["found"] for o in of):
+            self.saved.set("found", {o: f for o, f in self.saved["found"].items() if o not in of})
+
+    def models(self, of: str) -> list[dict]:
+        return self.saved["found"].get(of, {}).get("models", [])
+
+    def due(self, of: str) -> str:
+        """Whether it is time to look which models there are: "all" of them, only the "busy" ones again, or ""."""
+        k, now = self.holder(of), time.time()
+        if not k or of in self.looking or time.monotonic() - self.asked.get(of, -1e9) < 600:
+            return ""
+        last = self.saved["found"].get(of, {}).get("at", 0)
+        if k["service"] in HERE or not 0 <= now - last < (7 if k["service"] in TRIED else 1) * 86400:
+            return "all"
+        return "busy" if any(m["busy"] for m in self.models(of)) else ""
+
+    def keep_found(self, of: str, models: list[dict], again: bool) -> None:
+        """`again`: only the busy ones were tried once more, so the list as a whole is as old as before."""
+        with self.lock:
+            at = self.saved["found"].get(of, {}).get("at", 0) if again else round(time.time())
+            self.saved.set("found", {**self.saved["found"], of: {"at": at, "models": models}})
+            k = self.holder(of)
+            # One that is not there any more would only fail. A name typed by hand stays: those lists don't have every model.
+            if k and models and k["service"] not in ("custom", "openrouter") and (gone := self.own(k)) and gone not in [m["name"] for m in models]:
+                self.choose(of, "")
+                self.said[of] = f"You can't use {gone} any more, so this is on Automatic again."
+
+    def _choice(self, k: dict) -> dict:
+        """What the settings show about the models of a service, or of an address of the user's own."""
+        service = k["service"]
+        of = k["id"] if service == "custom" else service
+        if service == "ollama":
+            models = [{"name": m["name"], "title": m["name"], "busy": not m["sees"], "about": f"{m['size']} GB" + ("" if m["sees"] else ", can't see pictures")}
+                      for m in self.local or []]
+            return {"of": of, "models": models, "chosen": self.own(k), "auto": None, "state": "", "said": "", "then": ""}
+        titles = {m["name"]: m["title"] for m in self.models(of)}
+        if service == "chatgpt":
+            titles = {m["slug"]: m["name"] for m in self.login.models}
+        auto = self._lineup(k, "")[1][:1]
+        own = self.own(k)
+        return {"of": of, "models": [{**m, "busy": False} for m in self.models(of)], "chosen": self.trying.get(of, own), "title": titles.get(own, own),
+                "auto": "" if auto in ((), ("default",)) else titles.get(auto[0], auto[0]),
+                "state": "trying" if self.trying.get(of) else "looking" if of in self.looking else "", "said": self.said.get(of, ""), "then": THEN.get(service, ALONE)}
+
+    def _lineup(self, k: dict, own: str) -> tuple[str, tuple]:
+        """Where a key's requests go, and the models that are asked there, the first one first."""
+        service, level = k["service"], self.saved["model"]
+        if service == "ollama":
+            return ollama.BASE, (own,)
+        if service == "chatgpt":
+            from .chatgpt import ChatGPT
+            return self.login.api, ChatGPT.lineup_of(self.login, level, own)
+        base = k.get("base") if service == "custom" else base_of(service)
+        return base, models_of(service, level, own, base)
 
     def label(self, key: str) -> str:
         """"Google", or "Google, Work account" when there are several keys to tell apart."""
@@ -216,22 +309,15 @@ class Keys:
         used = f"{n} request{'' if n == 1 else 's'} today" if n else "not used today"
         said, when = self.tried.get(key, ("", 0.0))
         more = f" · {said}" if time.monotonic() - when < 60 else ""
+        mine = next((k for k in self.saved["keys"] if k["id"] == key), {"id": key, "service": service})
+        base, models = self._lineup(mine, self.own(mine))
         if service == "ollama":
-            base, models = ollama.BASE, (self.saved["local_model"],)
             if self.looked and self.local is None:
                 return {"state": "off", "status": "Not running. Open the Ollama app", "part": -1}
             if self.local is not None and models[0] not in [m["name"] for m in self.local if m["sees"]]:
                 return {"state": "refused", "status": "Choose a model", "part": -1}
-        elif service == "chatgpt":
-            from .chatgpt import ChatGPT
-            base, models = self.login.api, ChatGPT.lineup_of(self.login, self.saved["model"])
-            if not self.login:
-                return {"state": "refused", "status": "Your sign-in has ended. Sign in again", "part": -1}
-        else:
-            mine = next((k for k in self.saved["keys"] if k["id"] == key), {})
-            base = mine.get("base") if service == "custom" else base_of(service)
-            own = self.saved["or_model"] if service == "openrouter" else mine.get("model", "")
-            models = models_of(service, self.saved["model"], own, base)
+        elif service == "chatgpt" and not self.login:
+            return {"state": "refused", "status": "Your sign-in has ended. Sign in again", "part": -1}
         kind, seconds = key_state(self.secret[key], base, models)
         back = f"in about {round(seconds / 3600)} h" if seconds > 5400 else f"in about {max(1, round(seconds / 60))} min"
         left = _left.get((base, hash(self.secret[key]), models[0]))
@@ -252,6 +338,7 @@ class Keys:
         return [{"id": s["id"], "name": TITLE.get(s["id"], NAMES[s["id"]]), "can": list(CAN[s["id"]]), "jobs": s["jobs"], "keyless": s["id"] in KEYLESS,
                  "about": ABOUT[s["id"]], "note": NOTES.get(s["id"], ""),
                  "speed": "" if (quick := self.speed(s["id"])) is None else f"answers in {quick:.1f} s",
-                 **({"models": self.local or [], "chosen": self.saved["local_model"]} if s["id"] == "ollama" else {}),
-                 "keys": [{"id": k["id"], "name": k["name"], "mask": ends(k), **self._state(k["id"], k["service"])} for k in self.of(s["id"])]}
+                 **({"choice": self._choice(k[0])} if s["id"] != "custom" and (k := self.of(s["id"])) else {}),
+                 "keys": [{"id": k["id"], "name": k["name"], "mask": ends(k), **({"choice": self._choice(k)} if s["id"] == "custom" else {}),
+                           **self._state(k["id"], k["service"])} for k in self.of(s["id"])]}
                 for s in self.saved["services"]]

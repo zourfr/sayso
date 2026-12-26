@@ -327,6 +327,21 @@ Click the mode button in the bar.
 
 Models on your PC are slower and make more mistakes.
 
+### Choose the model
+
+Open a connector and press **Model**.
+
+- **Automatic** (default): Fast or Smart decides. It shows which model that is now.
+- **The list** has only models that you can use and that see pictures. Sayso makes it when you open the connector, and again after a
+  day (a week for Google and Groq). **Check the list again** does it at once.
+- **Google and Groq** also list models that a free key can't use. So Sayso asks each one for a single word. That counts as one
+  request for each model. "Busy right now" means it didn't answer in time, and you can still choose it.
+- **The others** are not tried until you pick one. Then it gets one word, which counts towards your plan or costs a tiny amount.
+- **OpenRouter** and **your own address**: you can also type a model's name and press Enter. On OpenRouter that can be a paid one.
+- **When a chosen one is busy:** with Google, Groq and a free OpenRouter model another free one can step in. With ChatGPT and paid
+  services nothing else is asked there, and your next connector takes over.
+- The choice is for tasks and Show me. Writing down speech and Google's safety check keep their own models.
+
 ## Order and jobs
 
 - **Jobs:** tick what each connector does: tasks, Show me, writing down speech, safety check.

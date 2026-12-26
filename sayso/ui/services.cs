@@ -11,7 +11,7 @@ using System.Windows.Threading;
 
 public static partial class Ui {
   static string adding = ""; // the service whose box for a new key is open
-  static string ownModel = "";
+  static string shownModels = ""; // whose list of models is open
   static string newBase = "", newModel = ""; // typed for an address of one's own, kept while the list is made again
   static readonly Dictionary<string, List<string>> doers = new Dictionary<string, List<string>>(); // for each job
   static readonly string[] JobIds = { "tasks", "teach", "speech", "safety" }, JobNames = { "Do tasks", "Show me", "Write down speech", "Safety check" };
@@ -45,7 +45,8 @@ public static partial class Ui {
   }
 
   static Dictionary<string, object> connectors; // the last list, to lay out again when a card opens
-  static string shownCard = "", joinBad = ""; // the open card, and why connecting without a key failed
+  static string shownCard = "", joinBad = ""; // the open card, and why connecting or a new key failed
+  static bool keyTrying; // whether a new key is being checked now
   static bool Keyless(string id) { return id == "chatgpt" || id == "ollama" || id == "lmstudio"; }
 
   static void Services(Dictionary<string, object> m) {
@@ -141,7 +142,7 @@ public static partial class Ui {
     return b;
   }
   static void Join(string id) {
-    adding = id; joinBad = "";
+    adding = id; joinBad = ""; keyTrying = false;
     if (Keyless(id)) Send("t", "connect", "service", id);
     Again();
     FocusSoon(Keyless(id) ? "CancelJoin" : id == "custom" ? "NewAddress" : "NewKey");
@@ -203,7 +204,15 @@ public static partial class Ui {
     turn.SetResourceReference(TextBlock.ForegroundProperty, "Soft");
     line.Children.Add(turn); line.Children.Add(head);
     var toggle = Named(new Button { Style = (Style)pill.FindResource("Row"), Height = double.NaN, Content = line }, "Open_" + id, name + ", " + status + (open ? ", open" : ", closed"));
-    toggle.Click += delegate { shownCard = shownCard == id ? "" : id; if (adding != "" && !Keyless(adding)) adding = ""; Again(); if (shownCard == id) Reveal(id); };
+    toggle.Click += delegate {
+      shownCard = shownCard == id ? "" : id; shownModels = "";
+      if (adding != "" && !Keyless(adding)) adding = "";
+      Again();
+      if (shownCard != id) return;
+      Reveal(id);
+      if (id != "custom") Send("t", "models", "of", id); // it looks which there are, when that is due
+      else foreach (object k in (IEnumerable)s["keys"]) Send("t", "models", "of", S((Dictionary<string, object>)k, "id"));
+    };
     top.Children.Add(toggle);
     body.Children.Add(top);
     if (!open) return Frame(id, name, body);
@@ -221,7 +230,7 @@ public static partial class Ui {
     }
     all.Children.Add(jobs);
 
-    if (id == "ollama") all.Children.Add(LocalModels((IEnumerable)s["models"], S(s, "chosen")));
+    if (s.ContainsKey("choice")) all.Children.Add(Models((Dictionary<string, object>)s["choice"], name));
     int n = 0;
     foreach (object k in (IEnumerable)s["keys"]) {
       var key = (Dictionary<string, object>)k;
@@ -251,39 +260,97 @@ public static partial class Ui {
       }
       all.Children.Add(row);
     }
-    if (id == "openrouter") all.Children.Add(OwnModel());
     body.Children.Add(all);
     return Frame(id, name, body);
+  }
+  // Scrolls so that all of it can be seen, and in any case its top. BringIntoView would go to where it still slides away from.
+  static void InView(string name) {
+    pill.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate {
+      var e = pill.FindName(name) as FrameworkElement; var scroll = Get<ScrollViewer>(pill, "SettingsScroll");
+      if (e == null) return;
+      double y = 0;
+      for (DependencyObject v = e; v != null && v != scroll.Content; v = VisualTreeHelper.GetParent(v)) y += VisualTreeHelper.GetOffset((Visual)v).Y;
+      scroll.ScrollToVerticalOffset(Math.Min(y - 6, Math.Max(scroll.VerticalOffset, y + e.ActualHeight + 6 - scroll.ViewportHeight)));
+    }));
   }
   static void Reveal(string id) {
     var e = pill.FindName("Body_" + id) as FrameworkElement;
     if (e == null) return;
-    pill.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { ((FrameworkElement)pill.FindName("Service_" + id)).BringIntoView(); }));
+    InView("Service_" + id);
     e.BeginAnimation(UIElement.OpacityProperty, From(0, 1, 160, Out));
     Slide(e).BeginAnimation(TranslateTransform.YProperty, From(-6, 0, 200, Out));
   }
 
-  // What is installed in Ollama. Only one that sees pictures can work with the screen.
-  static StackPanel LocalModels(IEnumerable models, string chosen) {
-    var all = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
-    var title = Words("Model on this PC", 13, "Soft"); title.Margin = new Thickness(0, 0, 0, 3);
-    all.Children.Add(title);
-    int n = 0;
-    foreach (object o in models) {
-      var m = (Dictionary<string, object>)o; string name = S(m, "name"); bool sees = B(m, "sees");
-      string more = Convert.ToDouble(m["size"]).ToString("0.0") + " GB" + (sees ? "" : ", can't see pictures");
-      var words = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
-      words.Inlines.Add(new System.Windows.Documents.Run(name));
-      var extra = new System.Windows.Documents.Run("  " + more) { FontSize = 12.5 };
-      extra.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Soft");
-      words.Inlines.Add(extra);
-      var pick = Named(new RadioButton { Style = (Style)pill.FindResource("Option"), GroupName = "local", Content = words, IsChecked = name == chosen, IsEnabled = sees, Opacity = sees ? 1 : 0.55, ToolTip = name },
-        "Local_" + n++, name + ", " + more);
-      pick.Checked += delegate { Keep("local_model", name); Send("t", "services"); };
-      all.Children.Add(pick);
+  // Which model does the work: one line with the present one, and below it, when it is open, those that can be used.
+  static StackPanel Models(Dictionary<string, object> c, string whose) {
+    string of = S(c, "of"), chosen = S(c, "chosen"), state = S(c, "state"), said = S(c, "said");
+    bool auto = c["auto"] != null, typed = of == "openrouter" || Convert.ToString(c["then"]) != "" && !Known(of); // a name can be typed where the list doesn't have them all
+    var models = (IList)c["models"];
+    string now = chosen == "" ? "Choose one" : chosen;
+    foreach (object o in models) if (S((Dictionary<string, object>)o, "name") == chosen) now = S((Dictionary<string, object>)o, "title");
+    if (auto && chosen == "") now = "Automatic" + (S(c, "auto") == "" ? "" : ", now " + S(c, "auto"));
+    bool open = shownModels == of || !auto && chosen == "";
+    var all = Named(new StackPanel { Margin = new Thickness(-12, 2, 0, 4) }, "ModelPart_" + of, "Model of " + whose);
+
+    var line = new DockPanel();
+    var turn = new TextBlock { Text = open ? "\uE70D" : "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10, Width = 20, VerticalAlignment = VerticalAlignment.Center };
+    turn.SetResourceReference(TextBlock.ForegroundProperty, "Soft");
+    var what = Words("Model", 13.5, "Soft"); what.Margin = new Thickness(0, 0, 10, 0);
+    var name = Words(now, 13.5, "Ink"); name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis;
+    line.Children.Add(turn); line.Children.Add(what); line.Children.Add(name);
+    var head = Named(new Button { Style = (Style)pill.FindResource("Row"), Height = 34, Content = line, ToolTip = now }, "Models_" + of, "Model of " + whose + ": " + now + (open ? ", open" : ", closed"));
+    head.Click += delegate { shownModels = shownModels == of ? "" : of; Again(); if (shownModels == of) InView("ModelPart_" + of); };
+    all.Children.Add(head);
+
+    string news = said != "" ? said : state == "trying" ? "Trying it with one word" : state == "looking" ? "Checking which models you can use" : "";
+    var under = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
+    if (news != "") {
+      var tell = Named(Words(news, 12.5, said != "" ? "Alert" : "Soft"), "ModelNews_" + of, news); tell.Margin = new Thickness(20, 2, 0, 4);
+      AutomationProperties.SetLiveSetting(tell, AutomationLiveSetting.Polite);
+      under.Children.Add(tell);
     }
-    if (n == 0) all.Children.Add(Words(chosen == "" ? "None found yet" : chosen, 14, "Ink"));
+    all.Children.Add(under);
+    if (!open) return all;
+
+    var list = new StackPanel { Margin = new Thickness(20, 0, 0, 0) };
+    int n = 0;
+    if (auto) list.Children.Add(Model(of, n++, "", "Automatic", "Fast and Smart decide", chosen == "", true));
+    foreach (object o in models) {
+      var m = (Dictionary<string, object>)o;
+      list.Children.Add(Model(of, n++, S(m, "name"), S(m, "title"), S(m, "about"), S(m, "name") == chosen, !B(m, "busy")));
+    }
+    bool there = chosen == ""; foreach (object o in models) if (S((Dictionary<string, object>)o, "name") == chosen) there = true;
+    if (!there) list.Children.Add(Model(of, n++, chosen, chosen, "", true, true));
+    if (typed) {
+      var part = new Grid { Margin = new Thickness(0, 6, 6, 2) };
+      var box = Named(new TextBox { Style = (Style)pill.FindResource("FieldBox"), MaxLength = 100 }, "TypeModel_" + of, "Name of another model");
+      var hint = Words(of == "openrouter" ? "Another one, such as maker/model" : "Another one, by its name", 14, "Soft");
+      hint.Margin = new Thickness(13, 0, 10, 0); hint.IsHitTestVisible = false;
+      box.TextChanged += delegate { Show(hint, box.Text == ""); };
+      box.PreviewKeyDown += (o, e) => { if (Entered(e)) { e.Handled = true; if (box.Text.Trim() != "") Send("t", "choose", "of", of, "model", box.Text.Trim()); } };
+      part.Children.Add(box); part.Children.Add(hint);
+      list.Children.Add(part);
+    }
+    if (chosen != "" && S(c, "then") != "") { var then = Words(S(c, "then"), 12.5, "Soft"); then.Margin = new Thickness(0, 6, 6, 0); list.Children.Add(then); }
+    if (auto && state == "") {
+      var again = Link("ModelsAgain_" + of, "Check the list again", "Check again which models " + whose + " has for you", delegate { Send("t", "models", "of", of, "again", true); });
+      again.HorizontalAlignment = HorizontalAlignment.Left; again.Margin = new Thickness(-10, 2, 0, -4);
+      list.Children.Add(again);
+    }
+    under.Children.Add(list);
     return all;
+  }
+  static bool Known(string of) { return Array.IndexOf(new[] { "gemini", "groq", "chatgpt", "ollama", "openai", "anthropic", "deepseek", "lmstudio" }, of) >= 0; }
+  static RadioButton Model(string of, int n, string name, string title, string about, bool on, bool can) {
+    var words = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+    words.Inlines.Add(new System.Windows.Documents.Run(title));
+    var extra = new System.Windows.Documents.Run("  " + about) { FontSize = 12.5 };
+    extra.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Soft");
+    words.Inlines.Add(extra);
+    var pick = Named(new RadioButton { Style = (Style)pill.FindResource("Option"), GroupName = "model_" + of, Content = words, IsChecked = on, IsEnabled = can, Opacity = can ? 1 : 0.55, ToolTip = name == "" ? null : name },
+      "Model_" + of + "_" + n, about == "" ? title : title + ", " + about);
+    pick.Checked += delegate { Send("t", "choose", "of", of, "model", name); };
+    return pick;
   }
   static void FocusSoon(string name) { // the card is made again first, when the answer comes
     After(150, "focus", delegate { var e = pill.FindName(name) as UIElement; if (e != null) e.Focus(); });
@@ -314,6 +381,7 @@ public static partial class Ui {
     mask.FontFamily = new FontFamily("Cascadia Mono, Consolas"); mask.Margin = new Thickness(10, 3, 0, 0);
     under.Children.Add(mask);
     under.Children.Add(Usage(k));
+    if (k.ContainsKey("choice")) under.Children.Add(Models((Dictionary<string, object>)k["choice"], was));
     var right = Arrows(id, was, up, down, delegate(int by) { keep(); Send("t", "key_move", "id", id, "by", by); });
     right.VerticalAlignment = VerticalAlignment.Top; right.Margin = new Thickness(6, 3, 0, 0);
     Button remove = null; bool sure = false;
@@ -372,8 +440,8 @@ public static partial class Ui {
     box.LostKeyboardFocus += delegate { frame.SetResourceReference(Border.BorderBrushProperty, "Line"); };
     frame.Child = box;
     part.Children.Add(frame);
-    var problem = Named(Words("", 13, "Alert"), "NewKeyProblem", "");
-    problem.Margin = new Thickness(0, 6, 0, 0); problem.Visibility = Visibility.Collapsed;
+    var problem = Named(Words(joinBad, 13, "Alert"), "NewKeyProblem", ""); // the card may be made again while it stands there
+    problem.Margin = new Thickness(0, 6, 0, 0); Show(problem, joinBad != "");
     problem.ClearValue(AutomationProperties.NameProperty);
     AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
     part.Children.Add(problem);
@@ -381,11 +449,12 @@ public static partial class Ui {
     Func<string, string, string, Button> link = (called, text, spoken) => { var b = Named(new Button { Style = (Style)pill.FindResource("Link"), Content = text }, called, spoken); row.Children.Add(b); return b; };
     var save = link("SaveKey", "Add", "Add this key");
     Func<bool> filled = () => own ? address.Text.Trim() != "" : box.Password.Trim() != "";
-    save.IsEnabled = filled();
+    save.IsEnabled = filled() && !keyTrying; box.IsEnabled = !keyTrying;
+    if (keyTrying) save.Content = "Checking";
     box.PasswordChanged += delegate { save.IsEnabled = filled(); };
     Action go = delegate {
       if (!save.IsEnabled) return;
-      save.IsEnabled = false; box.IsEnabled = false; save.Content = "Checking";
+      save.IsEnabled = false; box.IsEnabled = false; save.Content = "Checking"; keyTrying = true; joinBad = "";
       Show(problem, false);
       if (own) Send("t", "key_add", "service", id, "key", box.Password.Trim(), "base", address.Text.Trim(), "model", model.Text.Trim());
       else Send("t", "key_add", "service", id, "key", box.Password.Trim());
@@ -414,9 +483,10 @@ public static partial class Ui {
     return box;
   }
   static void AddBad(string service, string text) {
+    if (adding == service) { joinBad = text; keyTrying = false; }
     if (Keyless(service)) {
       if (adding != service) return;
-      joinBad = text; Again();
+      Again();
       var now = pill.FindName("JoinNow") as TextBlock; if (now != null) Stage.Tell(now);
       return;
     }
@@ -425,21 +495,5 @@ public static partial class Ui {
     box.IsEnabled = save.IsEnabled = true; save.Content = "Add";
     problem.Text = text; Show(problem, true); Stage.Tell(problem);
     box.Focus(); box.SelectAll();
-  }
-
-  static StackPanel OwnModel() {
-    var all = new StackPanel { Margin = new Thickness(0, 10, 6, 0) };
-    var title = Words("Model", 13, "Soft"); title.Margin = new Thickness(0, 0, 0, 5);
-    all.Children.Add(title);
-    var part = new Grid();
-    var box = Named(new TextBox { Style = (Style)pill.FindResource("FieldBox"), Text = ownModel, MaxLength = 100 }, "OrModel", "OpenRouter model");
-    var hint = Words("Leave empty for a free model", 14, "Soft");
-    hint.Margin = new Thickness(13, 0, 10, 0); hint.IsHitTestVisible = false;
-    Show(hint, ownModel == "");
-    var later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-    later.Tick += delegate { later.Stop(); ownModel = box.Text.Trim(); Keep("or_model", ownModel); };
-    box.TextChanged += delegate { Show(hint, box.Text == ""); later.Stop(); later.Start(); };
-    part.Children.Add(box); part.Children.Add(hint); all.Children.Add(part);
-    return all;
   }
 }

@@ -25,9 +25,10 @@ _SERVICES = [{"id": "gemini", "jobs": list(_JOBS)}, {"id": "openrouter", "jobs":
              {"id": "groq", "jobs": list(_JOBS)}, {"id": "chatgpt", "jobs": ["tasks", "teach"]}, {"id": "ollama", "jobs": ["tasks", "teach"]},
              {"id": "openai", "jobs": list(_JOBS)}, {"id": "anthropic", "jobs": ["tasks", "teach", "safety"]}, {"id": "deepseek", "jobs": ["tasks", "teach", "safety"]},
              {"id": "lmstudio", "jobs": ["tasks", "teach"]}, {"id": "custom", "jobs": ["tasks", "teach"]}]  # in the order they are asked, with what each one does
-DEFAULTS = {**{k: v[0] for k, v in CHOICES.items()}, "place": "center", "speak": False, "instructions": "", "never": "", "or_model": "", "local_model": "", "keys": [], "services": _SERVICES, "mic": "", "board": [], "early": True, "mic_ready": False, "steps": False,
+DEFAULTS = {**{k: v[0] for k, v in CHOICES.items()}, "place": "center", "speak": False, "instructions": "", "never": "", "or_model": "", "local_model": "", "chosen": {}, "found": {}, "keys": [], "services": _SERVICES, "mic": "", "board": [], "early": True, "mic_ready": False, "steps": False,
             "reminders": [], "plans": [], "facts": [], "offered": [], "ran": [], "layouts": {}, "clips": False, "howtos": [], "looked": "", "texts": [], "learn": True, "learned": [], "teach": False, "allowed": [], "history": True, "language": "", "usage": {"day": "", "keys": {}}, "speed": {},
             "routines": [], "recent": [], "words": "", "app_notes": "", "names": True, "trusted": [], "seen": "", "updating": "", "second": "", "runs": []}  # seen: the version whose news was shown; updating: the one that is being installed
+MODEL = re.compile(r"[\w./:~@+-]{1,200}", re.A)  # the name of a model, as services write them
 _saving = threading.Lock()
 _BEFORE = {"act": ("auto", False), "show": ("plan", False), "teach": ("auto", True)}  # the modes up to version 0.6
 _RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -116,6 +117,12 @@ class Settings(dict):
             return isinstance(value, str) and re.fullmatch(r"[\w./:-]*", value, re.A) is not None and len(value) <= 200
         if name == "or_model":  # the name of an OpenRouter model, such as maker/model:free
             return isinstance(value, str) and re.fullmatch(r"([\w.~-]+/[\w.:-]+)?", value, re.A) is not None and len(value) <= 100
+        if name == "chosen":  # the model the user picked, for each service that has no setting of its own for it
+            return isinstance(value, dict) and all(isinstance(m, str) and MODEL.fullmatch(m) for m in value.values())
+        if name == "found":  # which models can be chosen: for each service or own address when that was asked, and the list
+            return isinstance(value, dict) and all(isinstance(f, dict) and type(f.get("at")) in (int, float) and isinstance(f.get("models"), list) and all(
+                isinstance(m, dict) and all(isinstance(m.get(k), str) for k in ("name", "title", "about")) and isinstance(m.get("busy"), bool)
+                for m in f["models"]) for f in value.values())
         if name == "runs":  # how the last tasks went, only numbers
             return isinstance(value, list) and all(map(going.fits, value))
         if name == "second":  # the other language of the quick actions
